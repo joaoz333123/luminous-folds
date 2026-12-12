@@ -1,0 +1,1179 @@
+import * as THREE from 'three/webgpu';
+import type { CatId, CatRuntime } from '../types';
+
+function makeCanvas(w: number, h: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function finalizeTexture(
+  canvas: HTMLCanvasElement,
+  isColor = true,
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  if (isColor) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createFurBodyTexture(id: CatId): THREE.CanvasTexture | null {
+  const canvas = makeCanvas(256, 256);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  if (id === 'ember') {
+    // Rich copper-orange tabby coat with lighter cream belly
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#c8551d');
+    grad.addColorStop(0.28, '#df6928');
+    grad.addColorStop(0.62, '#eb7f38');
+    grad.addColorStop(0.84, '#f5c799');
+    grad.addColorStop(1, '#fce9d2');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle dark dorsal spine stripe
+    ctx.fillStyle = 'rgba(116, 38, 12, 0.72)';
+    ctx.fillRect(0, 0, 256, 26);
+
+    // Crisp russet mackerel tabby stripes along flanks & back
+    const stripePositions = [18, 46, 76, 108, 138, 168, 198, 228];
+    for (let idx = 0; idx < stripePositions.length; idx++) {
+      const sx = stripePositions[idx];
+      const w = idx % 2 === 0 ? 11 : 8;
+      ctx.strokeStyle = idx % 2 === 0 ? 'rgba(122, 40, 13, 0.78)' : 'rgba(154, 56, 18, 0.65)';
+      ctx.lineWidth = w;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sx, 14);
+      ctx.bezierCurveTo(
+        sx + (idx % 2 === 0 ? 7 : -7),
+        68,
+        sx - (idx % 2 === 0 ? 6 : -6),
+        125,
+        sx + 2,
+        178,
+      );
+      ctx.stroke();
+    }
+
+    // Soft warm cream belly center patch at bottom
+    const bellyGrad = ctx.createRadialGradient(128, 232, 10, 128, 232, 95);
+    bellyGrad.addColorStop(0, 'rgba(255, 241, 222, 0.95)');
+    bellyGrad.addColorStop(1, 'rgba(255, 241, 222, 0)');
+    ctx.fillStyle = bellyGrad;
+    ctx.fillRect(0, 145, 256, 111);
+
+    // Fine directional fur brush strokes for velvety richness
+    for (let i = 0; i < 480; i++) {
+      const x = (i * 53) % 256;
+      const y = (i * 97) % 245;
+      ctx.strokeStyle =
+        i % 3 === 0 ? 'rgba(255, 210, 155, 0.18)' : 'rgba(115, 36, 10, 0.14)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 2, y + 8);
+      ctx.stroke();
+    }
+  } else {
+    // Lumi: velvety pale lavender-lilac with pearlescent shading
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#a698be');
+    grad.addColorStop(0.25, '#bcb0cf');
+    grad.addColorStop(0.62, '#cdc3df');
+    grad.addColorStop(0.84, '#e1dbf0');
+    grad.addColorStop(1, '#f0ecfa');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle pearlescent plush glow bands
+    const sheen = ctx.createRadialGradient(128, 72, 12, 128, 92, 110);
+    sheen.addColorStop(0, 'rgba(235, 228, 252, 0.45)');
+    sheen.addColorStop(1, 'rgba(235, 228, 252, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, 256, 200);
+
+    // Very soft dove-lilac plush shading ripples (not heavy stripes!)
+    for (let i = 0; i < 6; i++) {
+      const y = 30 + i * 26;
+      ctx.strokeStyle = 'rgba(145, 130, 174, 0.16)';
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.quadraticCurveTo(128, y + (i % 2 === 0 ? 12 : -10), 256, y);
+      ctx.stroke();
+    }
+
+    // Silky fine lilac fur micro-strokes
+    for (let i = 0; i < 460; i++) {
+      const x = (i * 61) % 256;
+      const y = (i * 89) % 245;
+      ctx.strokeStyle =
+        i % 2 === 0 ? 'rgba(246, 242, 255, 0.24)' : 'rgba(138, 124, 166, 0.16)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 1.5, y + 7);
+      ctx.stroke();
+    }
+  }
+
+  return finalizeTexture(canvas, true);
+}
+
+function createFurHeadTexture(id: CatId): THREE.CanvasTexture | null {
+  const canvas = makeCanvas(256, 256);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // On Three.js SphereGeometry, +Z (face front) is centered at u = 0.25 -> x = 64!
+  const faceX = 64;
+
+  if (id === 'ember') {
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#c7541c');
+    grad.addColorStop(0.45, '#df6928');
+    grad.addColorStop(0.78, '#ed853e');
+    grad.addColorStop(1, '#fbe6cc');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Cream muzzle/chin glow around face front lower half
+    const muzzle = ctx.createRadialGradient(faceX, 168, 6, faceX, 168, 52);
+    muzzle.addColorStop(0, 'rgba(253, 238, 214, 0.96)');
+    muzzle.addColorStop(0.65, 'rgba(250, 222, 186, 0.6)');
+    muzzle.addColorStop(1, 'rgba(250, 222, 186, 0)');
+    ctx.fillStyle = muzzle;
+    ctx.fillRect(0, 108, 160, 128);
+
+    // Classic Red Tabby "M" marking right on the forehead (u=0.25, y=68..104)
+    ctx.strokeStyle = '#6f240c';
+    ctx.lineWidth = 5.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(faceX - 24, 100);
+    ctx.lineTo(faceX - 15, 70);
+    ctx.lineTo(faceX, 89);
+    ctx.lineTo(faceX + 15, 70);
+    ctx.lineTo(faceX + 24, 100);
+    ctx.stroke();
+
+    // Crown stripes sweeping back over the head
+    ctx.strokeStyle = 'rgba(118, 38, 12, 0.72)';
+    ctx.lineWidth = 4.5;
+    for (const dx of [-14, 0, 14]) {
+      ctx.beginPath();
+      ctx.moveTo(faceX + dx, 62);
+      ctx.lineTo(faceX + dx * 0.8, 16);
+      ctx.stroke();
+    }
+
+    // Cheek tabby accent stripes radiating out from eye corners
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(130, 44, 14, 0.72)';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(faceX + side * 24, 128);
+      ctx.lineTo(faceX + side * 48, 122);
+      ctx.moveTo(faceX + side * 25, 142);
+      ctx.lineTo(faceX + side * 50, 144);
+      ctx.stroke();
+    }
+
+    // Back-of-head tabby stripes (centered around u = 0.75 -> x = 192)
+    ctx.strokeStyle = 'rgba(122, 40, 13, 0.65)';
+    ctx.lineWidth = 7;
+    for (const sx of [152, 174, 196, 218, 238]) {
+      ctx.beginPath();
+      ctx.moveTo(sx, 26);
+      ctx.quadraticCurveTo(sx + 5, 95, sx - 2, 168);
+      ctx.stroke();
+    }
+  } else {
+    // Lumi velvety lilac head with soft pearlescent brow & blush cheeks
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#a89ac0');
+    grad.addColorStop(0.45, '#bcb0cf');
+    grad.addColorStop(0.8, '#d4cce4');
+    grad.addColorStop(1, '#ede8f8');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Pearlescent forehead sheen
+    const brow = ctx.createRadialGradient(faceX, 82, 4, faceX, 86, 44);
+    brow.addColorStop(0, 'rgba(242, 237, 255, 0.58)');
+    brow.addColorStop(1, 'rgba(242, 237, 255, 0)');
+    ctx.fillStyle = brow;
+    ctx.fillRect(0, 32, 140, 110);
+
+    // Soft rose-blush cheeks
+    for (const side of [-1, 1]) {
+      const blush = ctx.createRadialGradient(
+        faceX + side * 26,
+        142,
+        2,
+        faceX + side * 26,
+        142,
+        20,
+      );
+      blush.addColorStop(0, 'rgba(238, 178, 206, 0.42)');
+      blush.addColorStop(1, 'rgba(238, 178, 206, 0)');
+      ctx.fillStyle = blush;
+      ctx.fillRect(0, 110, 140, 70);
+    }
+
+    // Pale silver-cream chin & muzzle
+    const muzzle = ctx.createRadialGradient(faceX, 166, 5, faceX, 166, 44);
+    muzzle.addColorStop(0, 'rgba(246, 242, 255, 0.85)');
+    muzzle.addColorStop(1, 'rgba(246, 242, 255, 0)');
+    ctx.fillStyle = muzzle;
+    ctx.fillRect(0, 118, 140, 100);
+  }
+
+  return finalizeTexture(canvas, true);
+}
+
+function createTailTexture(id: CatId): THREE.CanvasTexture | null {
+  const canvas = makeCanvas(128, 128);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  if (id === 'ember') {
+    ctx.fillStyle = '#df6928';
+    ctx.fillRect(0, 0, 128, 128);
+    // Ringed tabby bands
+    ctx.fillStyle = '#842d10';
+    for (let y = 12; y < 105; y += 26) {
+      ctx.fillRect(0, y, 128, 11);
+    }
+    // Warm cream fluffy tail tip
+    const tipGrad = ctx.createLinearGradient(0, 96, 0, 128);
+    tipGrad.addColorStop(0, 'rgba(253, 232, 200, 0)');
+    tipGrad.addColorStop(1, 'rgba(253, 232, 200, 0.92)');
+    ctx.fillStyle = tipGrad;
+    ctx.fillRect(0, 96, 128, 32);
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0, '#b3a5c8');
+    grad.addColorStop(0.65, '#c6badb');
+    grad.addColorStop(1, '#ebe6f8');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+
+  return finalizeTexture(canvas, true);
+}
+
+function createEyeTexture(id: CatId): THREE.CanvasTexture | null {
+  const canvas = makeCanvas(256, 128);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // Sclera / dark rim background
+  ctx.fillStyle = '#18131d';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Center of +Z on SphereGeometry is u = 0.25 -> x = 64, y = 64
+  const cx = 64;
+  const cy = 64;
+
+  // Outer iris glow (2:1 equirectangular compensation on X)
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1.6, 1.0);
+
+  const irisGrad = ctx.createRadialGradient(0, 4, 5, 0, 0, 36);
+  if (id === 'ember') {
+    irisGrad.addColorStop(0, '#fff4b8');
+    irisGrad.addColorStop(0.45, '#ffbe4d');
+    irisGrad.addColorStop(0.82, '#e27b1e');
+    irisGrad.addColorStop(1, '#481a06');
+  } else {
+    irisGrad.addColorStop(0, '#e3f4ff');
+    irisGrad.addColorStop(0.42, '#92c8ff');
+    irisGrad.addColorStop(0.78, '#9580e8');
+    irisGrad.addColorStop(1, '#261d4a');
+  }
+  ctx.fillStyle = irisGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 36, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Expressive wide kitten pupil
+  ctx.fillStyle = '#120c18';
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 15, 20, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Lower luminous crescent reflection inside iris (classic Ori / anime eye depth)
+  ctx.fillStyle = id === 'ember' ? 'rgba(255, 240, 175, 0.52)' : 'rgba(195, 232, 255, 0.56)';
+  ctx.beginPath();
+  ctx.ellipse(0, 18, 17, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Primary bright white specular catchlight
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(-11, -12, 8.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Secondary tiny star sparkle
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.beginPath();
+  ctx.arc(11, 10, 3.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+
+  return finalizeTexture(canvas, true);
+}
+
+function createRadialGlowTexture(
+  innerHex: string,
+  midHex: string,
+  outerRgba: string,
+): THREE.CanvasTexture | null {
+  const canvas = makeCanvas(128, 128);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grad.addColorStop(0, innerHex);
+  grad.addColorStop(0.38, midHex);
+  grad.addColorStop(1, outerRgba);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  return finalizeTexture(canvas, true);
+}
+
+export class CatMesh {
+  public readonly root: THREE.Group;
+
+  private readonly id: CatId;
+  private readonly pivotGroup: THREE.Group;
+  private readonly facingGroup: THREE.Group;
+  private readonly bodyGroup: THREE.Group;
+  private readonly headGroup: THREE.Group;
+
+  private readonly earLeft: THREE.Group;
+  private readonly earRight: THREE.Group;
+  private readonly eyeLeft: THREE.Mesh;
+  private readonly eyeRight: THREE.Mesh;
+
+  private readonly legFL: THREE.Group;
+  private readonly legFR: THREE.Group;
+  private readonly legBL: THREE.Group;
+  private readonly legBR: THREE.Group;
+
+  private readonly tailSegments: THREE.Group[] = [];
+  private tailPitch = 0.25;
+  private tailPitchVel = 0;
+  private tailYaw = 0;
+  private tailYawVel = 0;
+
+  private readonly wispGroup: THREE.Group;
+  private readonly wispMoteA: THREE.Mesh;
+  private readonly wispMoteB: THREE.Mesh;
+  private readonly auraHalo: THREE.Mesh;
+  private readonly auraMat: THREE.MeshBasicNodeMaterial;
+  private readonly collarMat: THREE.MeshStandardNodeMaterial;
+
+  private readonly boostRingGroup: THREE.Group;
+  private readonly boostRingLower: THREE.Mesh;
+  private readonly boostRingUpper: THREE.Mesh;
+
+  private readonly bashAimGroup: THREE.Group;
+  private readonly bashArrowPivot: THREE.Group;
+
+  private currentYaw = 1.18;
+  private blinkTimer = 2.6;
+  private wispScale = 0;
+
+  private readonly disposables: { dispose: () => void }[] = [];
+
+  constructor(id: CatId) {
+    this.id = id;
+    const isEmber = id === 'ember';
+
+    this.root = new THREE.Group();
+    this.root.name = `cat_${id}`;
+
+    // Pivot anchored at bottom of physics AABB (y = -0.39) so paws stick to ground on squash/stretch!
+    this.pivotGroup = new THREE.Group();
+    this.pivotGroup.position.set(0, -0.39, 0);
+    this.root.add(this.pivotGroup);
+
+    this.facingGroup = new THREE.Group();
+    this.facingGroup.rotation.y = this.currentYaw;
+    this.pivotGroup.add(this.facingGroup);
+
+    // --- Procedural Textures & WebGPU NodeMaterials ---
+    const bodyTex = createFurBodyTexture(id);
+    const headTex = createFurHeadTexture(id);
+    const tailTex = createTailTexture(id);
+    const eyeTex = createEyeTexture(id);
+    const haloTex = createRadialGlowTexture(
+      isEmber ? 'rgba(255, 224, 150, 0.95)' : 'rgba(210, 232, 255, 0.95)',
+      isEmber ? 'rgba(255, 162, 62, 0.42)' : 'rgba(155, 165, 255, 0.42)',
+      isEmber ? 'rgba(255, 120, 30, 0)' : 'rgba(110, 140, 255, 0)',
+    );
+    const wispHaloTex = createRadialGlowTexture(
+      '#ffffff',
+      isEmber ? 'rgba(255, 200, 90, 0.65)' : 'rgba(150, 212, 255, 0.68)',
+      'rgba(255, 255, 255, 0)',
+    );
+    for (const tex of [bodyTex, headTex, tailTex, eyeTex, haloTex, wispHaloTex]) {
+      if (tex) this.disposables.push(tex);
+    }
+
+    const baseColor = isEmber ? 0xffffff : 0xffffff;
+    const fallbackFurColor = isEmber ? 0xdf6928 : 0xbcb0cf;
+    const accentCreamColor = isEmber ? 0xfbe8cf : 0xece7f7;
+    const pawColor = isEmber ? 0xfbe5c8 : 0xe4def2;
+    const noseColor = isEmber ? 0xd9735d : 0xe8a4b8;
+    const innerEarColor = isEmber ? 0xe7a28b : 0xdfbccd;
+    const spiritColor = isEmber ? 0xffbe4d : 0x92c8ff;
+    const spiritSecondary = isEmber ? 0xff9b35 : 0xb79cff;
+
+    const furBodyMat = new THREE.MeshStandardNodeMaterial({
+      color: bodyTex ? baseColor : fallbackFurColor,
+      map: bodyTex ?? undefined,
+      roughness: 0.86,
+      metalness: 0.02,
+      emissive: isEmber ? 0x3b1504 : 0x1e1934,
+      emissiveIntensity: 0.22,
+    });
+
+    const furHeadMat = new THREE.MeshStandardNodeMaterial({
+      color: headTex ? baseColor : fallbackFurColor,
+      map: headTex ?? undefined,
+      roughness: 0.84,
+      metalness: 0.02,
+      emissive: isEmber ? 0x3b1504 : 0x1e1934,
+      emissiveIntensity: 0.22,
+    });
+
+    const furEarMat = new THREE.MeshStandardNodeMaterial({
+      color: isEmber ? 0xcf5920 : 0xb3a6c8,
+      roughness: 0.88,
+      metalness: 0.02,
+      emissive: isEmber ? 0x2f1003 : 0x19152b,
+      emissiveIntensity: 0.18,
+    });
+
+    const innerEarMat = new THREE.MeshStandardNodeMaterial({
+      color: innerEarColor,
+      roughness: 0.78,
+      metalness: 0.0,
+    });
+
+    const furTailMat = new THREE.MeshStandardNodeMaterial({
+      color: tailTex ? baseColor : fallbackFurColor,
+      map: tailTex ?? undefined,
+      roughness: 0.88,
+      metalness: 0.02,
+      emissive: isEmber ? 0x341204 : 0x1c1830,
+      emissiveIntensity: 0.22,
+    });
+
+    const creamMat = new THREE.MeshStandardNodeMaterial({
+      color: accentCreamColor,
+      roughness: 0.86,
+      metalness: 0.0,
+      emissive: isEmber ? 0x2e1a0c : 0x1d1c2e,
+      emissiveIntensity: 0.18,
+    });
+
+    const pawMat = new THREE.MeshStandardNodeMaterial({
+      color: pawColor,
+      roughness: 0.85,
+      metalness: 0.0,
+    });
+
+    const noseMat = new THREE.MeshStandardNodeMaterial({
+      color: noseColor,
+      roughness: 0.42,
+      metalness: 0.05,
+    });
+
+    const eyeMat = new THREE.MeshStandardNodeMaterial({
+      color: 0xffffff,
+      map: eyeTex ?? undefined,
+      roughness: 0.14,
+      metalness: 0.08,
+      emissive: spiritColor,
+      emissiveIntensity: 0.42,
+    });
+
+    const whiskerMat = new THREE.MeshBasicNodeMaterial({
+      color: isEmber ? 0xfff3de : 0xf4f0ff,
+      transparent: true,
+      opacity: 0.72,
+    });
+
+    this.collarMat = new THREE.MeshStandardNodeMaterial({
+      color: spiritColor,
+      roughness: 0.25,
+      metalness: 0.15,
+      emissive: spiritColor,
+      emissiveIntensity: 1.85,
+    });
+
+    const gemMat = new THREE.MeshStandardNodeMaterial({
+      color: 0xffffff,
+      roughness: 0.12,
+      metalness: 0.1,
+      emissive: spiritSecondary,
+      emissiveIntensity: 2.4,
+    });
+
+    this.disposables.push(
+      furBodyMat,
+      furHeadMat,
+      furEarMat,
+      innerEarMat,
+      furTailMat,
+      creamMat,
+      pawMat,
+      noseMat,
+      eyeMat,
+      whiskerMat,
+      this.collarMat,
+      gemMat,
+    );
+
+    // --- Body Group ---
+    this.bodyGroup = new THREE.Group();
+    this.bodyGroup.position.set(0, 0.34, 0);
+    this.facingGroup.add(this.bodyGroup);
+
+    // Plump cozy kitten torso
+    const torsoGeo = new THREE.SphereGeometry(0.21, 22, 18);
+    this.disposables.push(torsoGeo);
+    const torsoMesh = new THREE.Mesh(torsoGeo, furBodyMat);
+    torsoMesh.scale.set(0.98, 0.92, 1.36);
+    torsoMesh.castShadow = true;
+    torsoMesh.receiveShadow = true;
+    this.bodyGroup.add(torsoMesh);
+
+    // Fluffy chest tuft
+    const tuftGeo = new THREE.SphereGeometry(0.135, 16, 14);
+    this.disposables.push(tuftGeo);
+    const chestTuft = new THREE.Mesh(tuftGeo, creamMat);
+    chestTuft.position.set(0, 0.01, 0.22);
+    chestTuft.scale.set(0.96, 1.05, 0.78);
+    chestTuft.castShadow = true;
+    this.bodyGroup.add(chestTuft);
+
+    // Glowing Spirit Collar + Pendant Gem
+    const collarGeo = new THREE.TorusGeometry(0.155, 0.025, 10, 26);
+    this.disposables.push(collarGeo);
+    const collarMesh = new THREE.Mesh(collarGeo, this.collarMat);
+    collarMesh.position.set(0, 0.11, 0.145);
+    collarMesh.rotation.x = Math.PI * 0.42;
+    this.bodyGroup.add(collarMesh);
+
+    const gemGeo = new THREE.OctahedronGeometry(0.044, 0);
+    this.disposables.push(gemGeo);
+    const gemMesh = new THREE.Mesh(gemGeo, gemMat);
+    gemMesh.position.set(0, 0.06, 0.295);
+    gemMesh.scale.set(0.85, 1.25, 0.7);
+    this.bodyGroup.add(gemMesh);
+
+    // --- Head Group (Adorable Rounded Owl-like Scottish Fold Kitten Head!) ---
+    this.headGroup = new THREE.Group();
+    this.headGroup.position.set(0, 0.29, 0.175);
+    this.bodyGroup.add(this.headGroup);
+
+    const headGeo = new THREE.SphereGeometry(0.255, 24, 20);
+    this.disposables.push(headGeo);
+    const headMesh = new THREE.Mesh(headGeo, furHeadMat);
+    headMesh.scale.set(1.09, 0.98, 1.02);
+    headMesh.castShadow = true;
+    headMesh.receiveShadow = true;
+    this.headGroup.add(headMesh);
+
+    // Soft fluffy cheek puffs for iconic round Scottish Fold face
+    const cheekGeo = new THREE.SphereGeometry(0.11, 14, 12);
+    this.disposables.push(cheekGeo);
+    for (const side of [-1, 1]) {
+      const cheek = new THREE.Mesh(cheekGeo, furHeadMat);
+      cheek.position.set(side * 0.155, -0.055, 0.125);
+      cheek.scale.set(1.0, 0.84, 0.85);
+      this.headGroup.add(cheek);
+    }
+
+    // Short cute snout & twin whisker pads
+    const muzzleGeo = new THREE.SphereGeometry(0.088, 14, 12);
+    this.disposables.push(muzzleGeo);
+    const muzzle = new THREE.Mesh(muzzleGeo, creamMat);
+    muzzle.position.set(0, -0.055, 0.22);
+    muzzle.scale.set(1.22, 0.84, 0.82);
+    this.headGroup.add(muzzle);
+
+    // Button nose
+    const noseGeo = new THREE.SphereGeometry(0.032, 12, 10);
+    this.disposables.push(noseGeo);
+    const nose = new THREE.Mesh(noseGeo, noseMat);
+    nose.position.set(0, -0.022, 0.285);
+    nose.scale.set(1.2, 0.85, 0.75);
+    this.headGroup.add(nose);
+
+    // Fine expressive whiskers (3 per side)
+    const whiskerGeo = new THREE.CylinderGeometry(0.004, 0.002, 0.16, 4);
+    this.disposables.push(whiskerGeo);
+    for (const side of [-1, 1]) {
+      for (let w = 0; w < 3; w++) {
+        const whisk = new THREE.Mesh(whiskerGeo, whiskerMat);
+        whisk.position.set(side * 0.14, -0.05 + (w - 1) * 0.024, 0.22);
+        whisk.rotation.z = side * (Math.PI * 0.48 + (w - 1) * 0.14);
+        whisk.rotation.y = side * -0.22;
+        this.headGroup.add(whisk);
+      }
+    }
+
+    // Large Glossy Expressive Eyes
+    const eyeGeo = new THREE.SphereGeometry(0.074, 18, 16);
+    this.disposables.push(eyeGeo);
+
+    this.eyeLeft = new THREE.Mesh(eyeGeo, eyeMat);
+    this.eyeLeft.position.set(0.105, 0.025, 0.21);
+    this.eyeLeft.rotation.y = 0.22;
+    this.eyeLeft.scale.set(1.0, 1.04, 0.88);
+    this.headGroup.add(this.eyeLeft);
+
+    this.eyeRight = new THREE.Mesh(eyeGeo, eyeMat);
+    this.eyeRight.position.set(-0.105, 0.025, 0.21);
+    this.eyeRight.rotation.y = -0.22;
+    this.eyeRight.scale.set(1.0, 1.04, 0.88);
+    this.headGroup.add(this.eyeRight);
+
+    // --- Iconic Wide-Set Folded-Forward Scottish Fold Ears ---
+    const outerEarGeo = new THREE.ConeGeometry(0.112, 0.195, 14);
+    const earTipGeo = new THREE.SphereGeometry(0.068, 12, 10);
+    const innerEarGeo = new THREE.SphereGeometry(0.056, 10, 8);
+    this.disposables.push(outerEarGeo, earTipGeo, innerEarGeo);
+
+    const buildFoldedEar = (side: -1 | 1): THREE.Group => {
+      const earPivot = new THREE.Group();
+      // Wide-set on upper-side crown so the round skull stays adorable
+      earPivot.position.set(side * 0.19, 0.165, 0.025);
+
+      // Folded snugly FORWARD (+X rot) and DOWNWARD toward cheek (∓Z rot)
+      const foldHolder = new THREE.Group();
+      foldHolder.rotation.set(0.95, side * 0.28, -side * 0.62);
+      earPivot.add(foldHolder);
+
+      // Outer rounded ear flap hugging down toward cheek
+      const flap = new THREE.Mesh(outerEarGeo, furEarMat);
+      flap.position.set(0, 0.05, 0.02);
+      flap.scale.set(1.12, 0.92, 0.56);
+      flap.castShadow = true;
+      foldHolder.add(flap);
+
+      // Rounded soft Scottish Fold ear cap/tip (removes sharp cone point)
+      const cap = new THREE.Mesh(earTipGeo, furEarMat);
+      cap.position.set(0, 0.09, 0.022);
+      cap.scale.set(1.1, 0.72, 0.68);
+      foldHolder.add(cap);
+
+      // Subtle pink inner crease tucked underneath the forward fold
+      const inner = new THREE.Mesh(innerEarGeo, innerEarMat);
+      inner.position.set(0, 0.04, 0.055);
+      inner.scale.set(0.95, 0.8, 0.35);
+      foldHolder.add(inner);
+
+      return earPivot;
+    };
+
+    this.earLeft = buildFoldedEar(1);
+    this.earRight = buildFoldedEar(-1);
+    this.headGroup.add(this.earLeft, this.earRight);
+
+    // --- 4 Articulated Legs & Cute Mitten Paws ---
+    const upperLegGeo = new THREE.CapsuleGeometry(0.058, 0.13, 6, 12);
+    const pawGeo = new THREE.SphereGeometry(0.068, 12, 10);
+    this.disposables.push(upperLegGeo, pawGeo);
+
+    const buildLeg = (x: number, y: number, z: number): THREE.Group => {
+      const hip = new THREE.Group();
+      hip.position.set(x, y, z);
+
+      const limb = new THREE.Mesh(upperLegGeo, furBodyMat);
+      limb.position.set(0, -0.095, 0);
+      limb.castShadow = true;
+      hip.add(limb);
+
+      const paw = new THREE.Mesh(pawGeo, pawMat);
+      paw.position.set(0, -0.185, 0.026);
+      paw.scale.set(0.96, 0.68, 1.18);
+      paw.castShadow = true;
+      hip.add(paw);
+
+      this.facingGroup.add(hip);
+      return hip;
+    };
+
+    this.legFL = buildLeg(0.112, 0.23, 0.155);
+    this.legFR = buildLeg(-0.112, 0.23, 0.155);
+    this.legBL = buildLeg(0.122, 0.23, -0.165);
+    this.legBR = buildLeg(-0.122, 0.23, -0.165);
+
+    // --- 5-Segment Fluffy Spring-Physics Tail ---
+    const segRadii = [0.072, 0.068, 0.064, 0.062, 0.072];
+    const segLen = 0.125;
+    let parentObj: THREE.Object3D = this.bodyGroup;
+
+    for (let i = 0; i < 5; i++) {
+      const segGroup = new THREE.Group();
+      if (i === 0) {
+        segGroup.position.set(0, 0.02, -0.245);
+      } else {
+        segGroup.position.set(0, 0, -segLen);
+      }
+
+      const segGeo = new THREE.SphereGeometry(segRadii[i], 12, 10);
+      this.disposables.push(segGeo);
+      const segMesh = new THREE.Mesh(
+        segGeo,
+        i === 4 && !isEmber ? creamMat : furTailMat,
+      );
+      segMesh.position.set(0, 0, -segLen * 0.5);
+      segMesh.scale.set(0.92, 0.94, 1.38);
+      segMesh.castShadow = true;
+      segGroup.add(segMesh);
+
+      parentObj.add(segGroup);
+      this.tailSegments.push(segGroup);
+      parentObj = segGroup;
+    }
+
+    // --- Soft Aura Halo Behind Kitten ---
+    const auraGeo = new THREE.PlaneGeometry(1.45, 1.45);
+    this.disposables.push(auraGeo);
+    this.auraMat = new THREE.MeshBasicNodeMaterial({
+      map: haloTex ?? undefined,
+      color: spiritColor,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.disposables.push(this.auraMat);
+    this.auraHalo = new THREE.Mesh(auraGeo, this.auraMat);
+    this.auraHalo.position.set(0, 0.46, -0.26);
+    this.pivotGroup.add(this.auraHalo);
+
+    // --- Floating Ori-Style Spirit Wisp (Orbits Active Cat!) ---
+    this.wispGroup = new THREE.Group();
+    this.wispGroup.position.set(0, 0.85, 0.15);
+    this.root.add(this.wispGroup);
+
+    const wispCoreGeo = new THREE.SphereGeometry(0.068, 14, 12);
+    const wispCoreMat = new THREE.MeshStandardNodeMaterial({
+      color: 0xffffff,
+      emissive: spiritColor,
+      emissiveIntensity: 2.8,
+      roughness: 0.1,
+    });
+    const wispGlowGeo = new THREE.PlaneGeometry(0.46, 0.46);
+    const wispGlowMat = new THREE.MeshBasicNodeMaterial({
+      map: wispHaloTex ?? undefined,
+      color: spiritColor,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const moteGeo = new THREE.SphereGeometry(0.028, 8, 8);
+    const moteMat = new THREE.MeshStandardNodeMaterial({
+      color: 0xffffff,
+      emissive: spiritSecondary,
+      emissiveIntensity: 2.4,
+    });
+    this.disposables.push(
+      wispCoreGeo,
+      wispCoreMat,
+      wispGlowGeo,
+      wispGlowMat,
+      moteGeo,
+      moteMat,
+    );
+
+    this.wispGroup.add(new THREE.Mesh(wispCoreGeo, wispCoreMat));
+    this.wispGroup.add(new THREE.Mesh(wispGlowGeo, wispGlowMat));
+    this.wispMoteA = new THREE.Mesh(moteGeo, moteMat);
+    this.wispMoteB = new THREE.Mesh(moteGeo, moteMat);
+    this.wispGroup.add(this.wispMoteA, this.wispMoteB);
+
+    // --- Crouch Boost Pulsing Upward Spring Rings ---
+    this.boostRingGroup = new THREE.Group();
+    this.boostRingGroup.visible = false;
+    this.pivotGroup.add(this.boostRingGroup);
+
+    const boostRingGeo = new THREE.TorusGeometry(0.5, 0.026, 8, 28);
+    const boostRingMat = new THREE.MeshBasicNodeMaterial({
+      color: spiritColor,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.disposables.push(boostRingGeo, boostRingMat);
+
+    this.boostRingLower = new THREE.Mesh(boostRingGeo, boostRingMat);
+    this.boostRingLower.rotation.x = Math.PI * 0.5;
+    this.boostRingUpper = new THREE.Mesh(boostRingGeo, boostRingMat);
+    this.boostRingUpper.rotation.x = Math.PI * 0.5;
+    this.boostRingGroup.add(this.boostRingLower, this.boostRingUpper);
+
+    // --- Spirit Bash 3D Directional Aim Arrow ---
+    this.bashAimGroup = new THREE.Group();
+    this.bashAimGroup.visible = false;
+    this.root.add(this.bashAimGroup);
+
+    const bashRingGeo = new THREE.TorusGeometry(0.68, 0.032, 8, 32);
+    const bashArrowMat = new THREE.MeshStandardNodeMaterial({
+      color: 0xffffff,
+      emissive: spiritColor,
+      emissiveIntensity: 2.6,
+      roughness: 0.15,
+    });
+    const shaftGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.85, 8);
+    const coneGeo = new THREE.ConeGeometry(0.14, 0.34, 10);
+    this.disposables.push(bashRingGeo, bashArrowMat, shaftGeo, coneGeo);
+
+    const bashCircle = new THREE.Mesh(bashRingGeo, bashArrowMat);
+    this.bashAimGroup.add(bashCircle);
+
+    this.bashArrowPivot = new THREE.Group();
+    this.bashAimGroup.add(this.bashArrowPivot);
+
+    // Oriented along +X when bashArrowPivot.rotation.z === 0
+    const shaft = new THREE.Mesh(shaftGeo, bashArrowMat);
+    shaft.rotation.z = -Math.PI * 0.5;
+    shaft.position.set(1.05, 0, 0.15);
+    const tip = new THREE.Mesh(coneGeo, bashArrowMat);
+    tip.rotation.z = -Math.PI * 0.5;
+    tip.position.set(1.56, 0, 0.15);
+    this.bashArrowPivot.add(shaft, tip);
+  }
+
+  public update(
+    cat: CatRuntime,
+    isActive: boolean,
+    dt: number,
+    time: number,
+  ): void {
+    const safeDt = Math.min(Math.max(dt, 0.0001), 0.05);
+
+    // Sync world root position
+    this.root.position.set(cat.x, cat.y, 0);
+
+    // Respawn invulnerability shimmer
+    if (cat.invulnTimer > 0) {
+      this.pivotGroup.visible = Math.floor(time * 22) % 2 === 0;
+    } else {
+      this.pivotGroup.visible = true;
+    }
+
+    // Apply squash & stretch cleanly pivoted at the paws
+    this.pivotGroup.scale.set(cat.scaleX, cat.scaleY, cat.scaleX);
+
+    // Smooth 3/4 2.5D yaw so BOTH big eyes & folded ears shine toward the camera
+    let targetYaw = cat.facing === 1 ? 1.18 : -1.18;
+    if (cat.state === 'victory') {
+      targetYaw = Math.sin(time * 3.2) * 0.45;
+    } else if (cat.state === 'climbRope') {
+      targetYaw = cat.facing === 1 ? 0.85 : -0.85;
+    } else if (cat.state === 'wallSlide') {
+      targetYaw = cat.onWall === 1 ? 1.38 : -1.38;
+    }
+    const yawLerp = 1 - Math.exp(-16 * safeDt);
+    this.currentYaw += (targetYaw - this.currentYaw) * yawLerp;
+    this.facingGroup.rotation.y = this.currentYaw;
+
+    // Reset base pose offsets before applying state animation
+    let bodyY = 0.34;
+    let bodyPitch = 0;
+    let bodyRoll = 0;
+    let headPitch = 0;
+    let headRoll = 0;
+    let flRotX = 0;
+    let frRotX = 0;
+    let blRotX = 0;
+    let brRotX = 0;
+    let earBounce = 0;
+
+    const speedRatio = Math.min(1, Math.abs(cat.vx) / 8.4);
+
+    switch (cat.state) {
+      case 'idle': {
+        const breath = Math.sin(time * 2.8 + (this.id === 'ember' ? 0 : 1.7));
+        bodyY = 0.34 + breath * 0.014;
+        headPitch = breath * 0.04;
+        headRoll = Math.sin(time * 1.4) * 0.05;
+        earBounce = breath * 0.04;
+        break;
+      }
+
+      case 'run': {
+        // Snappy feline bounding gallop: front pair and back pair out of phase!
+        const phase = cat.animTime * 15.5;
+        const frontSwing = Math.sin(phase);
+        const backSwing = Math.sin(phase + Math.PI * 0.82);
+
+        bodyY = 0.355 + Math.abs(Math.sin(phase)) * 0.055 * speedRatio;
+        bodyPitch = 0.16 * speedRatio + Math.cos(phase) * 0.09 * speedRatio;
+        headPitch = -0.1 * speedRatio + Math.sin(phase) * 0.06;
+
+        flRotX = frontSwing * 0.85 * speedRatio;
+        frRotX = Math.sin(phase + 0.32) * 0.85 * speedRatio;
+        blRotX = backSwing * 0.9 * speedRatio;
+        brRotX = Math.sin(phase + Math.PI * 0.82 + 0.32) * 0.9 * speedRatio;
+        earBounce = Math.abs(Math.sin(phase)) * 0.14;
+        break;
+      }
+
+      case 'jump':
+      case 'bashLaunch': {
+        const rise = Math.min(1, Math.max(0, cat.vy / 15));
+        bodyY = 0.38;
+        bodyPitch = -0.34 * rise;
+        headPitch = 0.16 * rise;
+        flRotX = -0.82;
+        frRotX = -0.68;
+        blRotX = 0.85;
+        brRotX = 0.72;
+        earBounce = -0.14;
+        break;
+      }
+
+      case 'fall': {
+        const fallRatio = Math.min(1, Math.max(0, -cat.vy / 16));
+        bodyY = 0.36;
+        bodyPitch = 0.28 * fallRatio;
+        headPitch = -0.16 * fallRatio;
+        flRotX = 0.55;
+        frRotX = 0.45;
+        blRotX = -0.5;
+        brRotX = -0.4;
+        earBounce = 0.16;
+        break;
+      }
+
+      case 'wallSlide': {
+        bodyY = 0.36;
+        bodyPitch = -0.42;
+        headPitch = 0.24;
+        flRotX = -1.1;
+        frRotX = -0.95;
+        blRotX = -0.35;
+        brRotX = -0.25;
+        earBounce = 0.1;
+        break;
+      }
+
+      case 'holdRope': {
+        // Heroic braced counterweight pull: leaned back, front paws gripping forward!
+        const strain = Math.sin(time * 9.5) * 0.015;
+        bodyY = 0.31;
+        bodyPitch = -0.3 + strain;
+        headPitch = 0.22;
+        flRotX = -1.25;
+        frRotX = -1.18;
+        blRotX = 0.48;
+        brRotX = 0.42;
+        earBounce = -0.08;
+        break;
+      }
+
+      case 'climbRope': {
+        // Vertical climbing paws cycling cleanly with ropeClimbT
+        const climbPhase = cat.ropeClimbT * 38;
+        bodyY = 0.38;
+        bodyPitch = -0.58;
+        headPitch = 0.42;
+        flRotX = -1.05 + Math.sin(climbPhase) * 0.48;
+        frRotX = -1.05 - Math.sin(climbPhase) * 0.48;
+        blRotX = -0.35 - Math.sin(climbPhase) * 0.42;
+        brRotX = -0.35 + Math.sin(climbPhase) * 0.42;
+        bodyRoll = Math.sin(climbPhase) * 0.08;
+        break;
+      }
+
+      case 'crouchBoost': {
+        // Crouched flat and coiled like a playful springboard!
+        const pulse = Math.sin(time * 6.5) * 0.016;
+        bodyY = 0.23 + pulse;
+        bodyPitch = 0.08;
+        headPitch = -0.14;
+        flRotX = -0.62;
+        frRotX = -0.62;
+        blRotX = 0.68;
+        brRotX = 0.68;
+        earBounce = -0.18;
+        break;
+      }
+
+      case 'bashAim': {
+        // Curled glowing energy ball charging to launch!
+        const hover = Math.sin(time * 14) * 0.03;
+        bodyY = 0.39 + hover;
+        bodyPitch = -0.15;
+        flRotX = -0.55;
+        frRotX = -0.55;
+        blRotX = 0.55;
+        brRotX = 0.55;
+        break;
+      }
+
+      case 'victory': {
+        const hop = Math.abs(Math.sin(time * 6.4 + (this.id === 'ember' ? 0 : 1.1)));
+        bodyY = 0.34 + hop * 0.16;
+        bodyPitch = -0.18 * hop;
+        headRoll = Math.sin(time * 4.5) * 0.16;
+        flRotX = -0.55 * hop;
+        frRotX = -0.45 * hop;
+        blRotX = 0.45 * hop;
+        brRotX = 0.45 * hop;
+        earBounce = hop * 0.18;
+        break;
+      }
+    }
+
+    this.bodyGroup.position.y = bodyY;
+    this.bodyGroup.rotation.set(bodyPitch, 0, bodyRoll);
+    this.headGroup.rotation.set(headPitch, 0, headRoll);
+
+    this.legFL.rotation.x = flRotX;
+    this.legFR.rotation.x = frRotX;
+    this.legBL.rotation.x = blRotX;
+    this.legBR.rotation.x = brRotX;
+
+    // Subtle expressive folded-ear bounce
+    this.earLeft.rotation.z = earBounce;
+    this.earRight.rotation.z = -earBounce;
+
+    // Natural occasional kitten eye blinks
+    this.blinkTimer -= safeDt;
+    if (this.blinkTimer <= -0.13) {
+      this.blinkTimer = 2.8 + ((Math.sin(time * 7.3) + 1) * 1.4);
+    }
+    const isBlinking =
+      this.blinkTimer <= 0 &&
+      cat.state !== 'bashAim' &&
+      cat.state !== 'holdRope';
+    const eyeScaleY = isBlinking ? 0.1 : 1.04;
+    this.eyeLeft.scale.y = eyeScaleY;
+    this.eyeRight.scale.y = eyeScaleY;
+
+    // --- 5-Segment Fluffy Spring-Physics Tail ---
+    const targetTailPitch =
+      cat.state === 'victory'
+        ? 0.55
+        : cat.state === 'crouchBoost'
+          ? 0.45
+          : cat.state === 'fall'
+            ? 0.65
+            : cat.state === 'jump' || cat.state === 'bashLaunch'
+              ? -0.35
+              : 0.28 - speedRatio * 0.32;
+
+    const targetTailYaw =
+      Math.sin(time * (cat.state === 'victory' ? 8.5 : 3.2) + (this.id === 'ember' ? 0 : 2)) *
+      (cat.state === 'idle' || cat.state === 'victory' ? 0.24 : 0.12);
+
+    const springK = 52;
+    const damp = 8.5;
+    this.tailPitchVel +=
+      ((targetTailPitch - this.tailPitch) * springK - this.tailPitchVel * damp) * safeDt;
+    this.tailPitch += this.tailPitchVel * safeDt;
+
+    this.tailYawVel +=
+      ((targetTailYaw - this.tailYaw) * springK - this.tailYawVel * damp) * safeDt;
+    this.tailYaw += this.tailYawVel * safeDt;
+
+    for (let i = 0; i < this.tailSegments.length; i++) {
+      const seg = this.tailSegments[i];
+      const wave = Math.sin(time * 5.2 - i * 0.65) * 0.065;
+      seg.rotation.x = this.tailPitch * (i === 0 ? 0.9 : 0.45) + wave * 0.4;
+      seg.rotation.y = this.tailYaw * (0.45 + i * 0.14) + wave;
+    }
+
+    // --- Floating Ori-Style Spirit Wisp Above Active Cat ---
+    const targetWispScale = isActive ? 1.0 : 0.0;
+    this.wispScale += (targetWispScale - this.wispScale) * (1 - Math.exp(-10 * safeDt));
+    this.wispGroup.visible = this.wispScale > 0.02;
+    if (this.wispGroup.visible) {
+      const orbitAngle = time * 2.4;
+      const wispX = -cat.facing * 0.34 + Math.cos(orbitAngle) * 0.18;
+      const wispY = 0.86 + Math.sin(time * 3.6) * 0.08;
+      const wispZ = 0.12 + Math.sin(orbitAngle) * 0.22;
+      this.wispGroup.position.set(wispX, wispY, wispZ);
+      this.wispGroup.scale.setScalar(this.wispScale);
+
+      this.wispMoteA.position.set(
+        Math.cos(time * 5.4) * 0.14,
+        Math.sin(time * 5.4) * 0.11,
+        Math.sin(time * 3.8) * 0.1,
+      );
+      this.wispMoteB.position.set(
+        Math.cos(time * 4.6 + Math.PI) * 0.16,
+        Math.sin(time * 6.2 + 1.2) * 0.1,
+        Math.cos(time * 4.2) * 0.1,
+      );
+    }
+
+    // --- Spirit Aura & Collar Glow Intensity ---
+    const auraPulse = 0.85 + Math.sin(time * 3.8) * 0.15;
+    const isSpecialGlow =
+      isActive ||
+      cat.state === 'bashAim' ||
+      cat.state === 'bashLaunch' ||
+      cat.state === 'crouchBoost' ||
+      cat.state === 'victory';
+    this.auraMat.opacity = (isSpecialGlow ? 0.56 : 0.24) * auraPulse;
+    const haloScale = isSpecialGlow ? 1.12 : 0.85;
+    this.auraHalo.scale.setScalar(haloScale * auraPulse);
+    this.collarMat.emissiveIntensity = isActive ? 2.1 : 1.15;
+
+    // --- Crouch Boost Pulsing Spring Rings ---
+    const showBoost = cat.state === 'crouchBoost';
+    this.boostRingGroup.visible = showBoost;
+    if (showBoost) {
+      const cycleA = (time * 1.65) % 1;
+      const cycleB = (time * 1.65 + 0.5) % 1;
+      this.boostRingLower.position.y = 0.16 + cycleA * 0.65;
+      this.boostRingLower.scale.setScalar(0.82 + cycleA * 0.32);
+      this.boostRingUpper.position.y = 0.16 + cycleB * 0.65;
+      this.boostRingUpper.scale.setScalar(0.82 + cycleB * 0.32);
+    }
+
+    // --- Spirit Bash 3D Aim Arrow (rendered around target orb by LevelVisuals) ---
+    this.bashAimGroup.visible = false;
+  }
+
+  public dispose(): void {
+    for (const item of this.disposables) {
+      item.dispose();
+    }
+    this.disposables.length = 0;
+  }
+}

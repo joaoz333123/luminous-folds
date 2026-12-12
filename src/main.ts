@@ -134,6 +134,46 @@ async function bootstrap(): Promise<void> {
 
   cameraController.snapTo(coop.ember.x + 1.2, coop.ember.y + 1.6);
 
+  // Optional URL scene presets (e.g. ?scene=zone2&autostart=1) for direct zone testing & showcase
+  const params = new URLSearchParams(window.location.search);
+  const scenePreset = params.get('scene');
+  if (scenePreset === 'zone2') {
+    coop.ember.x = 43.0;
+    coop.ember.y = 0.6;
+    coop.lumi.x = 49.0;
+    coop.lumi.y = 0.6;
+    coop.activeCatId = 'ember';
+    puzzleState.currentCheckpointId = 'cp-2';
+    cameraController.snapTo(46.0, 4.2);
+  } else if (scenePreset === 'zone3') {
+    coop.ember.x = 88.2;
+    coop.ember.y = 3.2;
+    coop.lumi.x = 93.4;
+    coop.lumi.y = 3.2;
+    coop.activeCatId = 'ember';
+    puzzleState.currentCheckpointId = 'cp-3';
+    cameraController.snapTo(91.0, 3.8);
+  } else if (scenePreset === 'zone4') {
+    coop.ember.x = 110.8;
+    coop.ember.y = 6.2;
+    coop.lumi.x = 108.5;
+    coop.lumi.y = 6.2;
+    coop.activeCatId = 'ember';
+    puzzleState.currentCheckpointId = 'cp-4';
+    cameraController.snapTo(113.0, 8.0);
+  } else if (scenePreset === 'zone5') {
+    coop.ember.x = 152.2;
+    coop.ember.y = 5.6;
+    coop.lumi.x = 156.4;
+    coop.lumi.y = 5.6;
+    coop.activeCatId = 'ember';
+    puzzleState.currentCheckpointId = 'cp-5';
+    cameraController.snapTo(155.0, 7.2);
+  }
+  if (params.get('autostart') === '1') {
+    screen = 'playing';
+  }
+
   // Expose deterministic inspection & QA hook for automated browser testing
   const debugApi = {
     getState: () => ({

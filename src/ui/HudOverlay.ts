@@ -123,7 +123,7 @@ export class HudOverlay {
               <li><span class="keycap">Tab</span><span>Trocar Gata</span></li>
               <li><span class="keycap">E</span><span>Corda / Agachar / Runa</span></li>
               <li><span class="keycap">Shift</span><span>Spirit Bash</span></li>
-              <li><span class="keycap">C / R</span><span>Chamar / Checkpoint</span></li>
+              <li><span class="keycap">F / R</span><span>Chamar / Checkpoint</span></li>
             </ul>
 
             <button type="button" id="btn-start" class="btn-storybook-primary">

@@ -376,7 +376,9 @@ export class AtmosphereVFX {
     const rng = mulberry32(42197);
 
     const barkMat = new THREE.MeshStandardNodeMaterial({
-      color: 0x152531,
+      color: 0x203c56,
+      emissive: 0x0e253b,
+      emissiveIntensity: 0.45,
       roughness: 0.9,
       metalness: 0.04,
     });
@@ -414,13 +416,13 @@ export class AtmosphereVFX {
     let cursorX = startX;
 
     while (cursorX <= endX) {
-      const x = cursorX + (rng() - 0.5) * 3.4;
-      const z = -5.5 + (rng() - 0.5) * 2.2;
+      const x = cursorX + (rng() - 0.5) * 4.0;
+      const z = -8.6 - rng() * 2.8;
       const { lowY, highY } = this.sampleTerrainY(level, x);
       const baseY = lowY - 6.5;
       const trunkHeight = Math.max(18, highY - lowY + 17 + rng() * 6);
-      const lean = (rng() - 0.5) * 2.6;
-      const radius = 0.55 + rng() * 0.48;
+      const lean = (rng() - 0.5) * 2.4;
+      const radius = 0.34 + rng() * 0.24;
 
       const treeGroup = new THREE.Group();
       treeGroup.position.set(x, baseY, z);
@@ -514,17 +516,17 @@ export class AtmosphereVFX {
       }
 
       this.root.add(treeGroup);
-      cursorX += 11.5 + rng() * 4.8;
+      cursorX += 24.0 + rng() * 10.0;
     }
   }
 
   // ---------------------------------------------------------------------------
-  // LAYER 5: Volumetric God Rays (18 slanted light shafts, Z = -8 to -2)
+  // LAYER 5: Volumetric God Rays (24 slanted light shafts, Z = -8 to -2)
   // ---------------------------------------------------------------------------
   private buildVolumetricGodRays(level: LevelData): void {
     const rng = mulberry32(88317);
     const rayTex = this.createGodRayTexture();
-    const rayCount = 18;
+    const rayCount = 24;
     const span = this.bounds.maxX - this.bounds.minX;
 
     const rayTints = [0x90d6ff, 0x70ecff, 0xb9d8ff, 0x86ffe8, 0xd8c8ff];
@@ -547,7 +549,7 @@ export class AtmosphereVFX {
       const tint = isSanctuaryRay
         ? 0xfff0b8
         : rayTints[Math.floor(rng() * rayTints.length)];
-      const baseOpacity = isSanctuaryRay ? 0.19 : 0.085 + rng() * 0.085;
+      const baseOpacity = isSanctuaryRay ? 0.30 : 0.15 + rng() * 0.11;
 
       const mat = new THREE.MeshBasicNodeMaterial({
         map: rayTex,
@@ -589,13 +591,13 @@ export class AtmosphereVFX {
     const rng = mulberry32(99103);
 
     const silhouetteMat = new THREE.MeshBasicNodeMaterial({
-      color: 0x050e15,
+      color: 0x091a26,
       fog: false,
     });
     const fernTex = this.createForegroundFernTexture();
     const fernMat = new THREE.MeshBasicNodeMaterial({
       map: fernTex,
-      color: 0x06121b,
+      color: 0x0b2130,
       transparent: true,
       alphaTest: 0.15,
       side: THREE.DoubleSide,
@@ -604,7 +606,7 @@ export class AtmosphereVFX {
     const hangMossTex = this.createForegroundHangingMossTexture();
     const hangMossMat = new THREE.MeshBasicNodeMaterial({
       map: hangMossTex,
-      color: 0x071520,
+      color: 0x0d2636,
       transparent: true,
       alphaTest: 0.12,
       side: THREE.DoubleSide,

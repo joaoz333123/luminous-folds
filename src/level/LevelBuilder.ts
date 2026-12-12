@@ -383,7 +383,7 @@ export class LevelVisuals {
       metalness: 0.02,
     });
 
-    this.buildBackgroundForestTrunks();
+    // Near background trees are rendered organically by AtmosphereVFX (no flat black poles)
     this.buildPlatforms();
     // Water pools are rendered with animated ripples & reflections by AtmosphereVFX
     this.buildFloraAndProps();
@@ -582,27 +582,30 @@ export class LevelVisuals {
       group.add(cap);
 
       // Soft rounded moss overhang cushions along the front lip so edges feel organic, never boxy
-      const cushionStep = 1.15;
+      const cushionStep = 1.35;
       const cushionCount = Math.max(2, Math.floor(def.w / cushionStep));
-      const cushionGeo = new THREE.SphereGeometry(0.26, 7, 5);
+      const cushionGeo = new THREE.SphereGeometry(0.24, 8, 6);
       for (let i = 0; i < cushionCount; i++) {
         const t = (i + 0.5) / cushionCount;
-        const cx = -def.w * 0.48 + t * def.w * 0.96;
+        const jitter = (rand() - 0.5) * 0.28;
+        const cx = -def.w * 0.46 + t * def.w * 0.92 + jitter;
         const cushion = new THREE.Mesh(cushionGeo, this.mossMat);
-        cushion.position.set(cx, def.h * 0.5 - 0.14 - rand() * 0.06, depth * 0.5 + 0.04);
-        cushion.scale.set(1.8 + rand() * 0.7, 0.55 + rand() * 0.25, 0.75);
+        cushion.position.set(cx, def.h * 0.5 - 0.19 - rand() * 0.05, depth * 0.5 + 0.03);
+        cushion.scale.set(1.6 + rand() * 0.95, 0.48 + rand() * 0.24, 0.72);
         group.add(cushion);
       }
 
-      // Bioluminescent cyan-emerald rim highlight right under the moss lip
-      const rimColor = def.glowColor ?? 0x4ae8d6;
+      // Continuous subtle bioluminescent top edge glow (positioned cleanly above cushions — no dashed occlusion)
+      const rimColor = def.glowColor ?? 0x4eead8;
       const rimMat = new THREE.MeshBasicNodeMaterial({
         color: rimColor,
         transparent: true,
-        opacity: def.glowColor ? 0.72 : 0.46,
+        opacity: def.glowColor ? 0.55 : 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
       });
-      const rim = new THREE.Mesh(new THREE.BoxGeometry(def.w + 0.14, 0.045, 0.05), rimMat);
-      rim.position.set(0, def.h * 0.5 - 0.17, depth * 0.5 + 0.12);
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(def.w + 0.18, 0.04, 0.06), rimMat);
+      rim.position.set(0, def.h * 0.5 + 0.005, depth * 0.5 + 0.11);
       group.add(rim);
 
       // Sculpted under-roots & hanging vines on floating branches / elevated ledges
@@ -622,21 +625,22 @@ export class LevelVisuals {
     isStone: boolean,
     rand: () => number,
   ): void {
-    const count = Math.max(2, Math.floor(w * 1.1));
+    const count = Math.max(2, Math.floor(w * 0.85));
     const mat = isStone ? this.stoneMat : this.barkMat;
+    const lobeGeo = new THREE.SphereGeometry(0.42, 8, 6);
 
     for (let i = 0; i < count; i++) {
-      const rx = -w * 0.42 + (i / Math.max(1, count - 1)) * w * 0.84 + (rand() - 0.5) * 0.25;
-      const rootLen = 0.45 + rand() * 0.95;
-      const rad = 0.08 + rand() * 0.13;
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, rootLen, 6), mat);
-      cone.rotation.x = Math.PI;
-      cone.rotation.z = (rand() - 0.5) * 0.24;
-      cone.position.set(rx, -h * 0.5 - rootLen * 0.42, (rand() - 0.5) * (d * 0.55));
-      group.add(cone);
+      const rx = -w * 0.38 + (i / Math.max(1, count - 1)) * w * 0.76 + (rand() - 0.5) * 0.22;
+      const lobe = new THREE.Mesh(lobeGeo, mat);
+      const sx = 0.85 + rand() * 0.75;
+      const sy = 0.42 + rand() * 0.38;
+      const sz = 0.75 + rand() * 0.45;
+      lobe.scale.set(sx, sy, sz);
+      lobe.position.set(rx, -h * 0.5 - sy * 0.12, (rand() - 0.5) * (d * 0.32));
+      group.add(lobe);
 
       // Delicate glowing vine hanging down from bark ledges
-      if (!isStone && rand() > 0.45) {
+      if (!isStone && rand() > 0.42) {
         const vineLen = 0.6 + rand() * 1.2;
         const vinePivot = new THREE.Group();
         vinePivot.position.set(rx + 0.12, -h * 0.5, d * 0.36);
@@ -1509,16 +1513,24 @@ export class LevelVisuals {
       group.position.set(def.x, def.y, -0.55);
 
       // Moonlit carved Spirit Well monolith
+      const shrineStoneMat = new THREE.MeshStandardNodeMaterial({
+        map: this.stoneMat.map,
+        color: 0x456b8e,
+        emissive: 0x163957,
+        emissiveIntensity: 0.48,
+        roughness: 0.72,
+        metalness: 0.14,
+      });
       const monolith = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.34, 0.56, 1.95, 6),
-        this.stoneMat,
+        new THREE.CylinderGeometry(0.32, 0.52, 1.9, 8),
+        shrineStoneMat,
       );
       monolith.position.y = 0.45;
       group.add(monolith);
 
       const archTop = new THREE.Mesh(
-        new THREE.TorusGeometry(0.46, 0.1, 8, 18, Math.PI),
-        this.stoneMat,
+        new THREE.TorusGeometry(0.46, 0.09, 8, 20, Math.PI),
+        shrineStoneMat,
       );
       archTop.position.y = 1.42;
       group.add(archTop);

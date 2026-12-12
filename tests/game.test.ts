@@ -204,4 +204,95 @@ describe('Co-op Tag-Team Mechanics (Rope Hold & Climb, Pressure Plate, Sanctuary
     expect(state.victory).toBe(true);
     expect(victoryEvent).toBe(true);
   });
+
+  it('activates Zone 1 light bridge via pressure plate and locks it permanently with latch-z1', () => {
+    const state = createInitialPuzzleState(FOREST_LEVEL);
+    const coop = new CoopManager(FOREST_LEVEL);
+
+    // Bridge is not solid initially
+    expect(getActiveSolidPlatforms(FOREST_LEVEL, state).some((p) => p.id === 'bridge-z1')).toBe(false);
+
+    // Ember steps onto plate-z1
+    const plate = FOREST_LEVEL.plates.find((p) => p.id === 'plate-z1')!;
+    coop.ember.x = plate.x;
+    coop.ember.y = 0.5;
+    coop.ember.grounded = true;
+    coop.step(1 / 120, emptyInput(), FOREST_LEVEL, state);
+    expect(state.platesPressed.get('plate-z1')).toBe(true);
+    expect(getActiveSolidPlatforms(FOREST_LEVEL, state).some((p) => p.id === 'bridge-z1')).toBe(true);
+
+    // Lumi activates latch-z1 so bridge stays solid even after Ember leaves plate-z1
+    const latch = FOREST_LEVEL.latches.find((l) => l.id === 'latch-z1')!;
+    coop.activeCatId = 'lumi';
+    coop.lumi.x = latch.x;
+    coop.lumi.y = latch.y;
+    coop.step(1 / 120, emptyInput({ interactPressed: true }), FOREST_LEVEL, state);
+    expect(state.latchesActivated.has('latch-z1')).toBe(true);
+
+    // Ember walks away from plate-z1 — bridge must STAY solid!
+    coop.ember.x = 12.0;
+    coop.step(1 / 120, emptyInput(), FOREST_LEVEL, state);
+    expect(getActiveSolidPlatforms(FOREST_LEVEL, state).some((p) => p.id === 'bridge-z1')).toBe(true);
+  });
+
+  it('supports Cat Boost springboard jump and Spirit Bash launch near bash-1', () => {
+    const state = createInitialPuzzleState(FOREST_LEVEL);
+    const coop = new CoopManager(FOREST_LEVEL);
+
+    // Ember crouches as boost pad
+    coop.ember.x = 10.0;
+    coop.ember.y = 0.45;
+    coop.ember.grounded = true;
+    coop.activeCatId = 'ember';
+    coop.step(1 / 120, emptyInput({ interactPressed: true }), FOREST_LEVEL, state);
+    expect(coop.ember.isBoostPad).toBe(true);
+
+    // Lumi lands on Ember and launches higher than normal jump speed
+    coop.activeCatId = 'lumi';
+    coop.lumi.x = 10.0;
+    coop.lumi.y = 1.1;
+    coop.lumi.vy = -3.0;
+    let boosted = false;
+    for (let i = 0; i < 40; i++) {
+      const ev = coop.step(1 / 120, emptyInput(), FOREST_LEVEL, state);
+      if (ev.catBoosted) {
+        boosted = true;
+        break;
+      }
+    }
+    expect(boosted).toBe(true);
+    expect(coop.lumi.vy).toBeGreaterThan(PHYSICS.jumpSpeed);
+
+    // Spirit Bash near bash-1 triggers slow-mo timeScale and high-velocity launch
+    const orb = FOREST_LEVEL.bashOrbs[0];
+    coop.lumi.x = orb.x - 1.2;
+    coop.lumi.y = orb.y - 1.0;
+    coop.lumi.vy = 0;
+    const aimEv = coop.step(1 / 120, emptyInput({ bashPressed: true, bashHeld: true, right: true, up: true }), FOREST_LEVEL, state);
+    expect(coop.lumi.state).toBe('bashAim');
+    expect(aimEv.timeScale).toBeLessThan(0.2);
+
+    const launchEv = coop.step(1 / 120, emptyInput({ bashReleased: true, right: true, up: true }), FOREST_LEVEL, state);
+    expect(launchEv.bashLaunched).not.toBeNull();
+    expect(Math.hypot(coop.lumi.vx, coop.lumi.vy)).toBeGreaterThan(15);
+  });
+
+  it('prevents mid-air paw overhang on platform corners', () => {
+    const state = createInitialPuzzleState(FOREST_LEVEL);
+    const coop = new CoopManager(FOREST_LEVEL);
+    const solids = getActiveSolidPlatforms(FOREST_LEVEL, state);
+    const stepBlock = solids.find((p) => p.x > 6 && p.x < 18 && p.y > 0 && p.h > 0.5);
+    if (stepBlock) {
+      const leftEdge = stepBlock.x - stepBlock.w * 0.5;
+      const topY = stepBlock.y + stepBlock.h * 0.5;
+      // Place cat center 0.35u OUTSIDE the left edge — must NOT stay grounded
+      coop.ember.x = leftEdge - 0.35;
+      coop.ember.y = topY + coop.ember.h * 0.5;
+      coop.ember.vy = 0;
+      for (let i = 0; i < 15; i++) {
+        stepCatPhysics(coop.ember, emptyInput(), true, solids, state.seesaws, FOREST_LEVEL.worldBounds, 1 / 120);
+      }
+      expect(coop.ember.grounded).toBe(false);
+    }
+  });
 });

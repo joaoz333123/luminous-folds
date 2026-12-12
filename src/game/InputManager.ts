@@ -212,7 +212,8 @@ export class InputManager {
     const bashReleased =
       (!bashHeld && (shiftReleased || this.mouseBashReleased));
 
-    const callPressed = this.justPressed.has('KeyF');
+    const callPressed =
+      this.justPressed.has('KeyF') || this.justPressed.has('KeyC');
     const resetPressed = this.justPressed.has('KeyR');
     const pausePressed =
       this.justPressed.has('Escape') || this.justPressed.has('KeyP');

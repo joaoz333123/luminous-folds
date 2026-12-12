@@ -42,7 +42,19 @@
 
 ---
 
+## Atualização Final #5 — 20:46 (~43 min decorridos) | Evolução: 100% (CONCLUÍDO)
+
+- **Agente de QA Visual (`/browser`, modelo `flash`)**: Executou a 3ª rodada completa de verificação em 1280×720 nas 5 zonas com teclado real, confirmando **WebGPU nativo a 60 FPS**, **0 erros de console**, sincronização imediata da zona no HUD, bordas contínuas sem paredes pretas, musgo escalável equilibrado, cooperação da corda (`Segurando Corda` + `Escalando Corda`), água refletiva com gangorra, mira vetorial do *Spirit Bash* e tela de vitória no Santuário.
+- **Agente Coordenador**: Ajustou o `max-width` da badge de zona (`.zone-chip`) para exibir nomes longos sem corte, consolidou os 8 prints cronológicos da evolução visual em `docs/visual-history/`, gerou `README.md` e o artefato `walkthrough.md`, validou `8/8` testes Vitest + `tsc --noEmit` + `vite build`, cancelou o agendador de 10 minutos e publicou a versão final completa no GitHub.
+
+---
+
 ## Histórico Visual (`/browser`)
 1. `docs/visual-history/01-v1-title-screen.png` — Tela título viva sobre a floresta 2.5D renderizada em WebGPU (v1).
 2. `docs/visual-history/02-v1-zone1-before-polish.png` — Zona 1 (Ember & Lumi, HUD 60 FPS WebGPU) antes do passe de polimento atmosférico.
-*(Prints `03` a `08` da v2 polida em todas as 5 zonas sendo capturados agora pelo `/browser`.)*
+3. `docs/visual-history/03-v3-zone1-final.png` — Zona 1 após polimento final (sem troncos pretos verticais, borda contínua da floresta, musgo orgânico e *god rays* volumétricos).
+4. `docs/visual-history/04-v3-zone2-rope-final.png` — Zona 2 (*Ravina das Cordas Luminosas*): Ember `Segurando Corda` na roldana enquanto Lumi sobe em `Escalando Corda` pela corda luminosa tensionada.
+5. `docs/visual-history/05-v3-zone3-water-final.png` — Zona 3 (*Caverna dos Espelhos*): água refletiva animada com reflexo de cogumelos, gangorra inclinada com Ember e Lumi e parede escalável de musgo texturizado.
+6. `docs/visual-history/06-v3-zone4-bash-final.png` — Zona 4 (*Copas da Luz*): *Spirit Bash* ativo (`Mirando Spirit Bash`) com seta vetorial 3D luminosa e lanternas espirituais à frente.
+7. `docs/visual-history/07-v3-zone5-sanctuary-final.png` — Zona 5 (*Santuário da Árvore Ancestral*): Ember (runa âmbar) e Lumi (runa lilás) restaurando o pilar de luz ancestral.
+8. `docs/visual-history/08-v3-victory-screen.png` — Tela de vitória final (`Santuário Desperto · Luz Restaurada`) com estatísticas e opção de rejogar.

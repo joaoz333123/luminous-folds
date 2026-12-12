@@ -408,8 +408,8 @@ export function stepCatPhysics(
   cat.grounded = false;
 
   for (const p of solids) {
-    // Use snugger paw-stance footprint when landing/standing so kittens never float by a single toe off ledges
-    const supportW = cat.vy <= 0 ? cat.w * 0.54 : cat.w;
+    // Use snug center-of-mass paw footprint when landing/standing so kittens never perch in mid-air off ledges
+    const supportW = cat.vy <= 0 ? cat.w * 0.24 : cat.w;
     const horizOverlap =
       Math.abs(cat.x - p.x) < (supportW + p.w) * 0.5 - 0.002;
     if (!horizOverlap) continue;

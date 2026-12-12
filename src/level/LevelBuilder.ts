@@ -369,10 +369,10 @@ export class LevelVisuals {
 
     this.climbMossMat = new THREE.MeshStandardNodeMaterial({
       map: mossTex,
-      color: 0x57f0c8,
-      emissive: 0x26d8b4,
-      emissiveIntensity: 1.15,
-      roughness: 0.55,
+      color: 0x2a8f7a,
+      emissive: 0x177064,
+      emissiveIntensity: 0.42,
+      roughness: 0.65,
       metalness: 0.05,
     });
 
@@ -474,11 +474,8 @@ export class LevelVisuals {
       if (def.style === 'wall') {
         // Towering ancient border trunks vs climbable cavern stone pillars
         if (def.id.startsWith('bound-')) {
-          const trunk = new THREE.Mesh(
-            createTiledBoxGeometry(def.w + 0.6, def.h, depth + 0.8, 3.8),
-            this.darkTrunkMat,
-          );
-          group.add(trunk);
+          // Invisible physics world boundary so the painted Ori forest extends seamlessly edge-to-edge
+          continue;
         } else {
           const body = new THREE.Mesh(createTiledBoxGeometry(def.w, def.h, depth, 2.6), this.stoneMat);
           body.castShadow = true;

@@ -410,6 +410,7 @@ export class HudOverlay {
       // Trigger welcoming zone title when starting gameplay
       if (snapshot.screen === 'playing' && (prevScreen === 'title' || prevScreen === null)) {
         this.lastZoneName = snapshot.zoneName;
+        this.zoneChipEl.textContent = snapshot.zoneName;
         this.triggerZoneBanner(snapshot.zoneName, snapshot.zoneSubtitle);
       }
 

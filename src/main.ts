@@ -146,21 +146,21 @@ async function bootstrap(): Promise<void> {
     puzzleState.currentCheckpointId = 'cp-2';
     cameraController.snapTo(46.0, 4.2);
   } else if (scenePreset === 'zone3') {
-    coop.ember.x = 88.2;
+    coop.ember.x = 89.2;
     coop.ember.y = 3.2;
-    coop.lumi.x = 93.4;
+    coop.lumi.x = 93.2;
     coop.lumi.y = 3.2;
     coop.activeCatId = 'ember';
     puzzleState.currentCheckpointId = 'cp-3';
     cameraController.snapTo(91.0, 3.8);
   } else if (scenePreset === 'zone4') {
-    coop.ember.x = 110.8;
-    coop.ember.y = 6.2;
-    coop.lumi.x = 108.5;
+    coop.ember.x = 111.2;
+    coop.ember.y = 6.9;
+    coop.lumi.x = 106.4;
     coop.lumi.y = 6.2;
     coop.activeCatId = 'ember';
     puzzleState.currentCheckpointId = 'cp-4';
-    cameraController.snapTo(113.0, 8.0);
+    cameraController.snapTo(113.5, 8.2);
   } else if (scenePreset === 'zone5') {
     coop.ember.x = 152.2;
     coop.ember.y = 5.6;

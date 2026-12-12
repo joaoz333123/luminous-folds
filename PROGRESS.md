@@ -25,5 +25,14 @@
 
 ---
 
+## Atualização #3 — 20:26 (~23 min decorridos) | Evolução: 75%
+
+- **Agentes de Engenharia (`graphics-engineer`, `gameplay-engineer`, `level-audio-designer`)**: Concluíram integralmente todos os 16 módulos do jogo (engine 2.5D WebGPU/WebGL2 + TSL Bloom, iluminação dinâmica, god rays, água refletiva, gatinhas Scottish Fold Red Tabby e Lilac articuladas, cordas Verlet cooperativas, fase contínua de 5 zonas, trilha/SFX em Web Audio e HUD), totalizando +11.200 linhas já publicadas no GitHub (`3ebb6a0`).
+- **Agente Coordenador**: Removeu sobreposições visuais entre módulos (água duplicada e seta dupla de *Spirit Bash*), validou `npm run test` (5/5 testes passando) e `npm run build` (0 erros TypeScript/Vite), e iniciou o servidor local Vite em `http://127.0.0.1:5173/`.
+- **Agente de QA Visual (`/browser`)**: Está executando a primeira bateria completa no navegador em 1280×720, testando renderização, zero erros de console, movimentação, troca entre Ember e Lumi, o puzzle da corda (uma segurando e a outra escalando), água refletiva, *Spirit Bash* e vitória no Santuário, capturando 6 screenshots para o histórico visual.
+- **Próximo marco**: Inspecionar os 6 prints capturados, aplicar ajustes visuais e de polimento (*lighting*, câmera, silhuetas, UI), adicionar testes automatizados extras se necessário e capturar a rodada final polida em `docs/visual-history/`.
+
+---
+
 ## Histórico Visual (`/browser`)
 *Os prints serão adicionados progressivamente em `docs/visual-history/` a cada marco funcional.*

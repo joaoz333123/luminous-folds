@@ -14,5 +14,16 @@
 
 ---
 
+## Atualização #2 — 20:16 (~13 min decorridos) | Evolução: 45%
+
+- **Agente Coordenador**: Finalizou o loop principal em `src/main.ts` (simulação fixa a 120Hz + hook de QA para o navegador) e escreveu a suíte automatizada Vitest em `tests/game.test.ts` para validar física *Ori*, corda cooperativa e alcançabilidade das 5 zonas.
+- **Agentes de Arte (`image-generator`)**: Concluíram os 4 assets pintados no estilo *Ori* (`bg-canopy-far.jpg`, `bg-forest-mid.jpg`, `bark-moss-albedo.jpg` e `kittens-key-art.jpg`), já incorporados em `public/assets/`.
+- **Engenheiro Gráfico (`graphics-engineer`)**: Concluiu `Renderer.ts` (`WebGPURenderer` + `RenderPipeline` Bloom), `LightingSystem.ts` (sombras dinâmicas, auras das gatinhas e luzes de rebote) e `CameraController.ts`, e está finalizando `AtmosphereVFX.ts` (god rays volumétricos, água refletiva e parallax em 6 camadas).
+- **Engenheiro de Gameplay (`gameplay-engineer`)**: Concluiu `InputManager.ts`, `Physics.ts`, `RopePhysics.ts` (cordas Verlet), `Puzzles.ts` e `CoopManager.ts` (alternância, segurar/escalar corda, Cat Boost e Spirit Bash), e está concluindo `CatMesh.ts` (modelos 3D articulados das Scottish Fold Red Tabby e Lilac).
+- **Designer de Fase, Áudio e UI (`level-audio-designer`)**: Concluiu `ForestLevelData.ts` (mapa contínuo completo das 5 zonas e 24 fragmentos de luz) e está construindo `LevelBuilder.ts`, `SoundEngine.ts` (Web Audio procedural) e a interface `HudOverlay.ts`.
+- **Próximo marco**: Integrar todos os módulos, validar compilação e testes Vitest, subir o servidor local e capturar os primeiros prints da cena viva e das mecânicas cooperativas no `/browser`.
+
+---
+
 ## Histórico Visual (`/browser`)
 *Os prints serão adicionados progressivamente em `docs/visual-history/` a cada marco funcional.*

@@ -34,5 +34,15 @@
 
 ---
 
+## Atualização #4 — 20:36 (~33 min decorridos) | Evolução: 88%
+
+- **Agente Coordenador**: Inspecionou os prints da v1 (WebGPU nativo a 60 FPS com 0 erros de console), aplicou um passe completo de polimento visual e físico (removeu faixas pretas de troncos no plano próximo, substituiu bordas tracejadas/cones por musgo orgânico e brilho contínuo, intensificou *god rays* volumétricos, corrigiu colisão de borda das patas e adicionou presets de zona), expandiu a suíte Vitest para `8/8` testes passando e publicou a v2 no GitHub (`288d250`).
+- **Agente de QA Visual (`/browser`, modelo `flash`)**: Está executando a segunda rodada completa de testes com teclado real nas 5 zonas (`Clareira do Despertar`, `Ravina das Cordas Luminosas` com Ember segurando e Lumi escalando a corda, `Caverna dos Espelhos` com água refletiva e gangorra, `Copas da Luz` com *Spirit Bash* e `Santuário Ancestral` até a tela de vitória), capturando mais 6 prints de evolução.
+- **Próximo marco**: Inspecionar os 6 novos prints da v2, realizar eventuais ajustes finais, consolidar o histórico visual completo em `docs/visual-history/`, gerar `README.md` + `walkthrough.md` e finalizar o push no GitHub.
+
+---
+
 ## Histórico Visual (`/browser`)
-*Os prints serão adicionados progressivamente em `docs/visual-history/` a cada marco funcional.*
+1. `docs/visual-history/01-v1-title-screen.png` — Tela título viva sobre a floresta 2.5D renderizada em WebGPU (v1).
+2. `docs/visual-history/02-v1-zone1-before-polish.png` — Zona 1 (Ember & Lumi, HUD 60 FPS WebGPU) antes do passe de polimento atmosférico.
+*(Prints `03` a `08` da v2 polida em todas as 5 zonas sendo capturados agora pelo `/browser`.)*

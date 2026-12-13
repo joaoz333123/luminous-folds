@@ -561,6 +561,10 @@ export class CatMesh {
   private attackFacing: 1 | -1 = 1;
   private unisonMeowAccum = 0;
 
+  private lastHp: number | null = null;
+  private hurtFlashTimer = 0;
+  private readonly hurtFlashMats: { mat: THREE.MeshStandardNodeMaterial; baseEmissive: number }[] = [];
+
   private readonly disposables: { dispose: () => void }[] = [];
 
   constructor(id: CatId) {
@@ -609,7 +613,7 @@ export class CatMesh {
 
     const furBodyMat = new THREE.MeshStandardNodeMaterial({
       color: bodyTex ? baseColor : fallbackFurColor,
-      map: bodyTex ?? undefined,
+      ...(bodyTex ? { map: bodyTex } : {}),
       roughness: 0.86,
       metalness: 0.02,
       emissive: isBeatriz ? 0x3b1504 : 0x1e1934,
@@ -618,7 +622,7 @@ export class CatMesh {
 
     const furHeadMat = new THREE.MeshStandardNodeMaterial({
       color: headTex ? baseColor : fallbackFurColor,
-      map: headTex ?? undefined,
+      ...(headTex ? { map: headTex } : {}),
       roughness: 0.84,
       metalness: 0.02,
       emissive: isBeatriz ? 0x3b1504 : 0x1e1934,
@@ -641,7 +645,7 @@ export class CatMesh {
 
     const furTailMat = new THREE.MeshStandardNodeMaterial({
       color: tailTex ? baseColor : fallbackFurColor,
-      map: tailTex ?? undefined,
+      ...(tailTex ? { map: tailTex } : {}),
       roughness: 0.88,
       metalness: 0.02,
       emissive: isBeatriz ? 0x341204 : 0x1c1830,
@@ -655,6 +659,14 @@ export class CatMesh {
       emissive: isBeatriz ? 0x2e1a0c : 0x1d1c2e,
       emissiveIntensity: 0.18,
     });
+
+    this.hurtFlashMats.push(
+      { mat: furBodyMat, baseEmissive: 0.22 },
+      { mat: furHeadMat, baseEmissive: 0.22 },
+      { mat: furEarMat, baseEmissive: 0.18 },
+      { mat: furTailMat, baseEmissive: 0.22 },
+      { mat: creamMat, baseEmissive: 0.18 },
+    );
 
     const pawMat = new THREE.MeshStandardNodeMaterial({
       color: pawColor,
@@ -692,7 +704,7 @@ export class CatMesh {
 
     const eyeMat = new THREE.MeshStandardNodeMaterial({
       color: 0xffffff,
-      map: eyeTex ?? undefined,
+      ...(eyeTex ? { map: eyeTex } : {}),
       roughness: 0.14,
       metalness: 0.08,
       emissive: spiritColor,
@@ -984,7 +996,7 @@ export class CatMesh {
     const auraGeo = new THREE.PlaneGeometry(1.45, 1.45);
     this.disposables.push(auraGeo);
     this.auraMat = new THREE.MeshBasicNodeMaterial({
-      map: haloTex ?? undefined,
+      ...(haloTex ? { map: haloTex } : {}),
       color: spiritColor,
       transparent: true,
       opacity: 0.45,
@@ -1011,7 +1023,7 @@ export class CatMesh {
     });
     const wispGlowGeo = new THREE.PlaneGeometry(0.46, 0.46);
     const wispGlowMat = new THREE.MeshBasicNodeMaterial({
-      map: wispHaloTex ?? undefined,
+      ...(wispHaloTex ? { map: wispHaloTex } : {}),
       color: spiritColor,
       transparent: true,
       opacity: 0.92,
@@ -1299,11 +1311,25 @@ export class CatMesh {
     // Sync world root position
     this.root.position.set(cat.x, cat.y, this.currentZOffset);
 
-    // Respawn invulnerability shimmer (never hide while downed so downed visuals remain crisp)
-    if (cat.invulnTimer > 0 && cat.state !== 'downed') {
-      this.pivotGroup.visible = Math.floor(time * 22) % 2 === 0;
-    } else {
-      this.pivotGroup.visible = true;
+    // Track actual damage taken for a readable emissive shimmer (never hide pivotGroup!)
+    if (this.lastHp !== null && cat.hp < this.lastHp && cat.state !== 'downed') {
+      this.hurtFlashTimer = 0.85;
+    }
+    this.lastHp = cat.hp;
+    if (cat.state === 'cutscene' || cat.state === 'downed') {
+      this.hurtFlashTimer = 0;
+    } else if (this.hurtFlashTimer > 0) {
+      this.hurtFlashTimer = Math.max(0, this.hurtFlashTimer - safeDt);
+    }
+
+    this.pivotGroup.visible = true;
+    const hurtBoost =
+      this.hurtFlashTimer > 0
+        ? (0.5 + 0.5 * Math.sin(time * 28)) * 0.95 * (this.hurtFlashTimer / 0.85)
+        : 0;
+    for (let i = 0; i < this.hurtFlashMats.length; i++) {
+      const entry = this.hurtFlashMats[i];
+      entry.mat.emissiveIntensity = entry.baseEmissive + hurtBoost;
     }
 
     // Apply squash & stretch cleanly pivoted at the paws

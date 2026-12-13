@@ -3,6 +3,7 @@ import type { LevelData, MirelaMode, Vec2, WaterPoolDef } from '../types.ts';
 
 interface HangingVineEntry {
   group: THREE.Group;
+  worldX: number;
   phase: number;
   speed: number;
   amp: number;
@@ -20,6 +21,7 @@ interface GodRayEntry {
 }
 
 interface WaterPoolVisual {
+  worldX: number;
   surfaceMap: THREE.Texture;
   bumpMap: THREE.Texture;
   foamMap: THREE.Texture;
@@ -283,6 +285,8 @@ export class AtmosphereVFX {
     const farMesh = new THREE.Mesh(farGeo, farMat);
     farMesh.position.set(centerX, centerY, -34);
     farMesh.renderOrder = -60;
+    farMesh.updateMatrix();
+    farMesh.matrixAutoUpdate = false;
     this.root.add(farMesh);
 
     // Subtle deep indigo atmospheric luminescence overlay (Z = -33.2)
@@ -302,6 +306,8 @@ export class AtmosphereVFX {
     const glowMesh = new THREE.Mesh(glowGeo, glowMat);
     glowMesh.position.set(centerX, centerY, -33.2);
     glowMesh.renderOrder = -58;
+    glowMesh.updateMatrix();
+    glowMesh.matrixAutoUpdate = false;
     this.root.add(glowMesh);
   }
 
@@ -333,6 +339,8 @@ export class AtmosphereVFX {
     const ridgeMesh = new THREE.Mesh(ridgeGeo, ridgeMat);
     ridgeMesh.position.set(centerX, centerY, -23);
     ridgeMesh.renderOrder = -50;
+    ridgeMesh.updateMatrix();
+    ridgeMesh.matrixAutoUpdate = false;
     this.root.add(ridgeMesh);
 
     // Drifting cyan-violet valley mist band (Z = -21.2)
@@ -358,6 +366,8 @@ export class AtmosphereVFX {
     const mistMesh = new THREE.Mesh(mistGeo, mistMat);
     mistMesh.position.set(centerX, this.bounds.minY + 8, -21.2);
     mistMesh.renderOrder = -48;
+    mistMesh.updateMatrix();
+    mistMesh.matrixAutoUpdate = false;
     this.root.add(mistMesh);
   }
 
@@ -400,6 +410,8 @@ export class AtmosphereVFX {
     const midMesh = new THREE.Mesh(midGeo, midMat);
     midMesh.position.set(centerX, centerY, -13.5);
     midMesh.renderOrder = -40;
+    midMesh.updateMatrix();
+    midMesh.matrixAutoUpdate = false;
     this.root.add(midMesh);
   }
 
@@ -542,6 +554,7 @@ export class AtmosphereVFX {
           treeGroup.add(vineGroup);
           this.hangingVines.push({
             group: vineGroup,
+            worldX: x + lean * 0.7 + reachX * Math.min(0.95, t),
             phase: rng() * Math.PI * 2,
             speed: 0.75 + rng() * 0.65,
             amp: 0.045 + rng() * 0.045,
@@ -550,6 +563,13 @@ export class AtmosphereVFX {
       }
 
       this.root.add(treeGroup);
+      treeGroup.updateMatrixWorld(true);
+      treeGroup.matrixAutoUpdate = false;
+      for (const child of treeGroup.children) {
+        if (!this.hangingVines.some((hv) => hv.group === child)) {
+          child.matrixAutoUpdate = false;
+        }
+      }
       cursorX += 24.0 + rng() * 10.0;
     }
   }
@@ -674,6 +694,8 @@ export class AtmosphereVFX {
         fern.scale.set(scale * (rng() > 0.5 ? 1 : -1), scale, 1);
         fern.rotation.z = (rng() - 0.5) * 0.45;
         fern.renderOrder = 30;
+        fern.updateMatrix();
+        fern.matrixAutoUpdate = false;
         this.root.add(fern);
       }
 
@@ -698,6 +720,8 @@ export class AtmosphereVFX {
       this.geometriesToDispose.push(branchGeo);
       const branchMesh = new THREE.Mesh(branchGeo, silhouetteMat);
       branchMesh.renderOrder = 31;
+      branchMesh.updateMatrix();
+      branchMesh.matrixAutoUpdate = false;
       this.root.add(branchMesh);
 
       // Trailing hanging moss silhouette swaying gently at the top frame edge
@@ -712,6 +736,7 @@ export class AtmosphereVFX {
 
       this.hangingVines.push({
         group: mossGroup,
+        worldX: x + side * 0.6,
         phase: rng() * Math.PI * 2,
         speed: 0.6 + rng() * 0.45,
         amp: 0.03 + rng() * 0.03,
@@ -817,7 +842,6 @@ export class AtmosphereVFX {
         metalness: 0.14,
         clearcoat: 1.0,
         clearcoatRoughness: 0.05,
-        reflectivity: 0.96,
         transparent: true,
         opacity: 0.88,
         side: THREE.DoubleSide,
@@ -851,6 +875,7 @@ export class AtmosphereVFX {
       this.root.add(foamMesh);
 
       this.waterVisuals.push({
+        worldX: pool.x,
         surfaceMap,
         bumpMap,
         foamMap,
@@ -1586,12 +1611,14 @@ export class AtmosphereVFX {
     // 2. Gently sway hanging bioluminescent vines & foreground moss
     for (let i = 0; i < this.hangingVines.length; i++) {
       const v = this.hangingVines[i];
+      if (Math.abs(v.worldX - cameraX) > 46) continue;
       v.group.rotation.z = Math.sin(time * v.speed + v.phase) * v.amp;
     }
 
     // 3. Breathe and drift volumetric moonlight god rays
     for (let i = 0; i < this.godRays.length; i++) {
       const ray = this.godRays[i];
+      if (Math.abs(ray.baseX - cameraX) > 48) continue;
       ray.mesh.position.x =
         ray.baseX + Math.sin(time * ray.driftSpeed + ray.phase) * ray.driftAmp;
       const breathe = 0.72 + 0.28 * Math.sin(time * ray.pulseSpeed + ray.phase);
@@ -1601,6 +1628,7 @@ export class AtmosphereVFX {
     // 4. Animate reflective water ripples, caustics, foam & under-surface glow
     for (let i = 0; i < this.waterVisuals.length; i++) {
       const w = this.waterVisuals[i];
+      if (Math.abs(w.worldX - cameraX) > 48) continue;
       const spd = w.speedScale;
       w.surfaceMap.offset.x = (time * 0.055 * spd + w.phase) % 1;
       w.surfaceMap.offset.y = Math.sin(time * 0.45 * spd + w.phase) * 0.08;

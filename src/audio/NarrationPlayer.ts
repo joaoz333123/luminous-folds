@@ -58,7 +58,9 @@ export class NarrationPlayer {
         if (typeof meta.durationSec === 'number' && Number.isFinite(meta.durationSec) && meta.durationSec > 0) {
           this.clipDurations[clipId] = meta.durationSec;
         }
-        this.preloadClip(clipId, meta.url);
+        if (clipId.startsWith('prologue_')) {
+          this.preloadClip(clipId, meta.url);
+        }
       }
 
       return this.manifest;

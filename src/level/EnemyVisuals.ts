@@ -403,6 +403,8 @@ export class EnemyVisuals {
   private readonly sharedLureBadgeMat: THREE.MeshBasicNodeMaterial;
   private readonly sharedAlertBadgeMat: THREE.MeshBasicNodeMaterial;
   private readonly sharedWoodFrameMat: THREE.MeshStandardNodeMaterial;
+  private readonly sharedBombSparkMat: THREE.MeshStandardNodeMaterial;
+  private readonly sharedBombNestCupMat: THREE.MeshStandardNodeMaterial;
   private readonly sharedBombGeo: THREE.SphereGeometry;
   private readonly sharedBombStemGeo: THREE.ConeGeometry;
   private readonly sharedBlastSphereGeo: THREE.SphereGeometry;
@@ -450,7 +452,7 @@ export class EnemyVisuals {
 
     this.sharedSpiderAbdomenMat = new THREE.MeshStandardNodeMaterial({
       color: abdomenTex ? 0xffffff : 0x23173a,
-      map: abdomenTex ?? undefined,
+      ...(abdomenTex ? { map: abdomenTex } : {}),
       roughness: 0.38,
       metalness: 0.18,
       emissive: 0x6f3fd1,
@@ -458,7 +460,7 @@ export class EnemyVisuals {
     });
 
     this.sharedLureBadgeMat = new THREE.MeshBasicNodeMaterial({
-      map: lureTex ?? undefined,
+      ...(lureTex ? { map: lureTex } : {}),
       color: 0xffd27a,
       transparent: true,
       opacity: 0.96,
@@ -467,7 +469,7 @@ export class EnemyVisuals {
     });
 
     this.sharedAlertBadgeMat = new THREE.MeshBasicNodeMaterial({
-      map: alertTex ?? undefined,
+      ...(alertTex ? { map: alertTex } : {}),
       color: 0xff5470,
       transparent: true,
       opacity: 0.98,
@@ -483,6 +485,21 @@ export class EnemyVisuals {
       emissiveIntensity: 0.2,
     });
 
+    this.sharedBombSparkMat = new THREE.MeshStandardNodeMaterial({
+      color: 0xffffff,
+      emissive: 0xffe066,
+      emissiveIntensity: 3.0,
+      roughness: 0.1,
+    });
+
+    this.sharedBombNestCupMat = new THREE.MeshStandardNodeMaterial({
+      color: 0x1e1836,
+      roughness: 0.72,
+      metalness: 0.08,
+      emissive: 0x301748,
+      emissiveIntensity: 0.42,
+    });
+
     this.disposables.push(
       this.sharedObsidianMat,
       this.sharedChitinJointMat,
@@ -490,6 +507,8 @@ export class EnemyVisuals {
       this.sharedLureBadgeMat,
       this.sharedAlertBadgeMat,
       this.sharedWoodFrameMat,
+      this.sharedBombSparkMat,
+      this.sharedBombNestCupMat,
     );
 
     // --- Shared Geometries ---
@@ -1044,7 +1063,7 @@ export class EnemyVisuals {
     });
     const abdomenMat = new THREE.MeshStandardNodeMaterial({
       color: abdomenTex ? 0xffffff : 0x201338,
-      map: abdomenTex ?? undefined,
+      ...(abdomenTex ? { map: abdomenTex } : {}),
       roughness: 0.38,
       metalness: 0.22,
       emissive: 0x7b3fe4,
@@ -1283,7 +1302,7 @@ export class EnemyVisuals {
 
     const crateMat = new THREE.MeshStandardNodeMaterial({
       color: crateTex ? 0xffffff : 0x5c3922,
-      map: crateTex ?? undefined,
+      ...(crateTex ? { map: crateTex } : {}),
       roughness: 0.62,
       metalness: 0.12,
       emissive: accent,
@@ -1405,13 +1424,7 @@ export class EnemyVisuals {
 
     const accent = def.color ?? 0xff9244;
 
-    const cupMat = new THREE.MeshStandardNodeMaterial({
-      color: 0x1e1836,
-      roughness: 0.72,
-      metalness: 0.08,
-      emissive: 0x301748,
-      emissiveIntensity: 0.42,
-    });
+    const cupMat = this.sharedBombNestCupMat;
     const coreMat = new THREE.MeshStandardNodeMaterial({
       color: 0xffe4b8,
       roughness: 0.3,
@@ -1419,7 +1432,7 @@ export class EnemyVisuals {
       emissive: accent,
       emissiveIntensity: 1.65,
     });
-    this.disposables.push(cupMat, coreMat);
+    this.disposables.push(coreMat);
 
     // Fungal cup base
     const baseCup = new THREE.Mesh(unitSphereGeo, cupMat);
@@ -1469,18 +1482,13 @@ export class EnemyVisuals {
 
     const bulbMat = new THREE.MeshStandardNodeMaterial({
       color: this.sharedBombTex ? 0xffffff : 0x452052,
-      map: this.sharedBombTex ?? undefined,
+      ...(this.sharedBombTex ? { map: this.sharedBombTex } : {}),
       roughness: 0.36,
       metalness: 0.1,
       emissive: 0xff8a3c,
       emissiveIntensity: 1.4,
     });
-    const sparkMat = new THREE.MeshStandardNodeMaterial({
-      color: 0xffffff,
-      emissive: 0xffe066,
-      emissiveIntensity: 3.0,
-      roughness: 0.1,
-    });
+    const sparkMat = this.sharedBombSparkMat;
     const auraMat = new THREE.MeshBasicNodeMaterial({
       color: 0xff8b3d,
       transparent: true,
@@ -1498,7 +1506,7 @@ export class EnemyVisuals {
     });
     blastMat.colorNode = color(0xffae4a).mul(float(3.0));
 
-    this.disposables.push(bulbMat, sparkMat, auraMat, blastMat);
+    this.disposables.push(bulbMat, auraMat, blastMat);
 
     const bulbMesh = new THREE.Mesh(this.sharedBombGeo, bulbMat);
     bulbMesh.castShadow = true;
@@ -1723,17 +1731,18 @@ export class EnemyVisuals {
     elapsed: number,
     enemyState: EnemyWorldState,
     _level: LevelData,
+    cameraX?: number,
   ): void {
     const safeDt = Math.min(Math.max(dt, 0.0001), 0.05);
     this.frameCounter++;
 
-    this.updateSpiders(safeDt, elapsed, enemyState);
-    this.updateBeetles(safeDt, elapsed, enemyState);
-    this.updateBosses(safeDt, elapsed, enemyState);
-    this.updateCrates(safeDt, elapsed, enemyState);
-    this.updateBombNestsAndBombs(safeDt, elapsed, enemyState);
-    this.updateThorns(elapsed, enemyState);
-    this.updateBells(elapsed, enemyState);
+    this.updateSpiders(safeDt, elapsed, enemyState, cameraX);
+    this.updateBeetles(safeDt, elapsed, enemyState, cameraX);
+    this.updateBosses(safeDt, elapsed, enemyState, cameraX);
+    this.updateCrates(safeDt, elapsed, enemyState, cameraX);
+    this.updateBombNestsAndBombs(safeDt, elapsed, enemyState, cameraX);
+    this.updateThorns(elapsed, enemyState, cameraX);
+    this.updateBells(elapsed, enemyState, cameraX);
   }
 
   private animateTetrapodalLegs(
@@ -1768,12 +1777,16 @@ export class EnemyVisuals {
     dt: number,
     elapsed: number,
     enemyState: EnemyWorldState,
+    cameraX?: number,
   ): void {
     for (let i = 0; i < this.spiders.length; i++) {
       const vis = this.spiders[i];
       const rt = enemyState.enemies.get(vis.id);
       if (!rt) {
         vis.root.visible = false;
+        continue;
+      }
+      if (cameraX !== undefined && Math.abs(rt.x - cameraX) > 48) {
         continue;
       }
       vis.root.visible = true;
@@ -1893,12 +1906,16 @@ export class EnemyVisuals {
     dt: number,
     elapsed: number,
     enemyState: EnemyWorldState,
+    cameraX?: number,
   ): void {
     for (let i = 0; i < this.beetles.length; i++) {
       const vis = this.beetles[i];
       const rt = enemyState.enemies.get(vis.id);
       if (!rt) {
         vis.root.visible = false;
+        continue;
+      }
+      if (cameraX !== undefined && Math.abs(rt.x - cameraX) > 48) {
         continue;
       }
       vis.root.visible = true;
@@ -1981,12 +1998,16 @@ export class EnemyVisuals {
     dt: number,
     elapsed: number,
     enemyState: EnemyWorldState,
+    cameraX?: number,
   ): void {
     for (let i = 0; i < this.bosses.length; i++) {
       const vis = this.bosses[i];
       const rt = enemyState.enemies.get(vis.id);
       if (!rt) {
         vis.root.visible = false;
+        continue;
+      }
+      if (cameraX !== undefined && Math.abs(rt.x - cameraX) > 60) {
         continue;
       }
       vis.root.visible = true;
@@ -2169,6 +2190,7 @@ export class EnemyVisuals {
     _dt: number,
     elapsed: number,
     enemyState: EnemyWorldState,
+    cameraX?: number,
   ): void {
     for (let i = 0; i < this.crates.length; i++) {
       const vis = this.crates[i];
@@ -2177,6 +2199,9 @@ export class EnemyVisuals {
         vis.crateGroup.visible = false;
         vis.sproutGroup.visible = false;
         vis.landingGroup.visible = false;
+        continue;
+      }
+      if (cameraX !== undefined && Math.abs(rt.x - cameraX) > 48 && Math.abs(vis.def.spawnX - cameraX) > 48) {
         continue;
       }
 
@@ -2276,10 +2301,14 @@ export class EnemyVisuals {
     dt: number,
     elapsed: number,
     enemyState: EnemyWorldState,
+    cameraX?: number,
   ): void {
     // 1. Update fungal Bomb Nests
     for (let i = 0; i < this.bombNests.length; i++) {
       const nest = this.bombNests[i];
+      if (cameraX !== undefined && Math.abs(nest.def.x - cameraX) > 48) {
+        continue;
+      }
       const timer = enemyState.nestRespawnTimers.get(nest.id) ?? 0;
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4.2 + i * 1.4);
 
@@ -2419,9 +2448,12 @@ export class EnemyVisuals {
     }
   }
 
-  private updateThorns(elapsed: number, enemyState: EnemyWorldState): void {
+  private updateThorns(elapsed: number, enemyState: EnemyWorldState, cameraX?: number): void {
     for (let i = 0; i < this.thorns.length; i++) {
       const vis = this.thorns[i];
+      if (cameraX !== undefined && Math.abs(vis.def.x - cameraX) > 48) {
+        continue;
+      }
       const rt = enemyState.thorns.get(vis.id);
       if (!rt) continue;
 
@@ -2492,9 +2524,12 @@ export class EnemyVisuals {
     }
   }
 
-  private updateBells(elapsed: number, enemyState: EnemyWorldState): void {
+  private updateBells(elapsed: number, enemyState: EnemyWorldState, cameraX?: number): void {
     for (let i = 0; i < this.bells.length; i++) {
       const vis = this.bells[i];
+      if (cameraX !== undefined && Math.abs(vis.def.x - cameraX) > 48) {
+        continue;
+      }
       const rt = enemyState.bells.get(vis.id);
       const isActive = rt ? rt.activeTimer > 0 : false;
       const ringAnim = rt ? rt.ringAnim : 0;

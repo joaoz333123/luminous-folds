@@ -114,6 +114,57 @@ function isBridgePermanent(
   return false;
 }
 
+const cachedTreeBranches = new WeakMap<LevelData, PlatformDef[]>();
+const cachedDestructiblePlatforms = new WeakMap<LevelData, PlatformDef[]>();
+
+function getCachedTreeBranches(level: LevelData): PlatformDef[] {
+  let branches = cachedTreeBranches.get(level);
+  if (branches) return branches;
+  branches = [];
+  for (const tree of level.trees) {
+    for (let i = 0; i < tree.branches.length; i++) {
+      const branch = tree.branches[i];
+      const h = 0.34;
+      branches.push({
+        id: `${tree.id}-branch-${i}`,
+        x: tree.x + branch.offsetX,
+        y: branch.y - h * 0.5,
+        w: branch.w,
+        h,
+        depth: 2.2,
+        style: 'wood',
+        oneWay: true,
+        climbableWall: false,
+        glowColor: tree.glowColor,
+      });
+    }
+  }
+  cachedTreeBranches.set(level, branches);
+  return branches;
+}
+
+function getCachedDestructibles(level: LevelData): PlatformDef[] {
+  let list = cachedDestructiblePlatforms.get(level);
+  if (list) return list;
+  list = [];
+  for (const d of level.destructibles) {
+    list.push({
+      id: d.id,
+      x: d.x,
+      y: d.y,
+      w: d.w,
+      h: d.h,
+      depth: d.depth ?? 3.0,
+      style: d.kind === 'crackedWall' ? 'wall' : 'gate',
+      oneWay: false,
+      climbableWall: false,
+      glowColor: d.color,
+    });
+  }
+  cachedDestructiblePlatforms.set(level, list);
+  return list;
+}
+
 export function getActiveSolidPlatforms(
   level: LevelData,
   puzzleState: PuzzleWorldState,
@@ -135,40 +186,18 @@ export function getActiveSolidPlatforms(
   }
 
   // Climbable tree branches act as forgiving one-way wooden ledges (top surface = branch.y)
-  for (const tree of level.trees) {
-    for (let i = 0; i < tree.branches.length; i++) {
-      const branch = tree.branches[i];
-      const h = 0.34;
-      active.push({
-        id: `${tree.id}-branch-${i}`,
-        x: tree.x + branch.offsetX,
-        y: branch.y - h * 0.5,
-        w: branch.w,
-        h,
-        depth: 2.2,
-        style: 'wood',
-        oneWay: true,
-        climbableWall: false,
-        glowColor: tree.glowColor,
-      });
-    }
+  const branches = getCachedTreeBranches(level);
+  for (let i = 0; i < branches.length; i++) {
+    active.push(branches[i]);
   }
 
   // Intact destructible barriers (cracked walls & armored webs) remain solid until destroyed
-  for (const d of level.destructibles) {
-    if (puzzleState.destroyedObstacles.has(d.id)) continue;
-    active.push({
-      id: d.id,
-      x: d.x,
-      y: d.y,
-      w: d.w,
-      h: d.h,
-      depth: d.depth ?? 3.0,
-      style: d.kind === 'crackedWall' ? 'wall' : 'gate',
-      oneWay: false,
-      climbableWall: false,
-      glowColor: d.color,
-    });
+  const destructibles = getCachedDestructibles(level);
+  for (let i = 0; i < destructibles.length; i++) {
+    const d = destructibles[i];
+    if (!puzzleState.destroyedObstacles.has(d.id)) {
+      active.push(d);
+    }
   }
 
   return active;

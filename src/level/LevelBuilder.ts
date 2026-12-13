@@ -31,6 +31,7 @@ interface DestructibleVisual {
 
 interface RopeVisual {
   def: RopePulleyDef;
+  worldX: number;
   holdWheel: THREE.Group;
   climbWheel: THREE.Group;
   holdSegments: THREE.Mesh[];
@@ -46,6 +47,7 @@ interface RopeVisual {
 
 interface PlateVisual {
   id: string;
+  worldX: number;
   targetId: string;
   latchId?: string;
   slab: THREE.Mesh;
@@ -56,6 +58,7 @@ interface PlateVisual {
 
 interface LatchVisual {
   id: string;
+  worldX: number;
   crystal: THREE.Mesh;
   halo: THREE.Mesh;
   beam: THREE.Mesh;
@@ -71,6 +74,7 @@ interface SeesawVisual {
 
 interface BashOrbVisual {
   id: string;
+  worldX: number;
   group: THREE.Group;
   core: THREE.Mesh;
   ringA: THREE.Mesh;
@@ -82,6 +86,7 @@ interface BashOrbVisual {
 
 interface FragmentVisual {
   id: string;
+  worldX: number;
   group: THREE.Group;
   core: THREE.Mesh;
   orbit: THREE.Group;
@@ -91,6 +96,7 @@ interface FragmentVisual {
 
 interface CheckpointVisual {
   id: string;
+  worldX: number;
   flameGroup: THREE.Group;
   flameMat: THREE.MeshStandardNodeMaterial;
   runeMat: THREE.MeshBasicNodeMaterial;
@@ -99,6 +105,7 @@ interface CheckpointVisual {
 
 interface SwayItem {
   obj: THREE.Object3D;
+  worldX: number;
   baseRotZ: number;
   amp: number;
   speed: number;
@@ -546,12 +553,24 @@ export class LevelVisuals {
     return mat;
   }
 
+  private freezeStaticTree(rootObj: THREE.Object3D, excludeSet?: Set<THREE.Object3D>): void {
+    rootObj.updateMatrixWorld(true);
+    rootObj.traverse((obj) => {
+      if (excludeSet?.has(obj)) return;
+      obj.matrixAutoUpdate = false;
+    });
+  }
+
   private buildPlatforms(): void {
     const rand = mulberry32(9001);
     const underLobeGeo = this.trackGeo(new THREE.SphereGeometry(0.42, 7, 5));
     const vineStemUnitGeo = this.trackGeo(new THREE.CylinderGeometry(0.018, 0.012, 1.0, 5));
     const vineDewGeo = this.trackGeo(new THREE.SphereGeometry(0.055, 6, 5));
     const wallTuftGeo = this.trackGeo(new THREE.SphereGeometry(0.11, 6, 5));
+
+    const stoneCapByColor = new Map<number, THREE.MeshStandardNodeMaterial>();
+    const stoneRimByColor = new Map<number, THREE.MeshBasicNodeMaterial>();
+    const mossRimByColor = new Map<number, THREE.MeshBasicNodeMaterial>();
 
     for (const def of this.level.platforms) {
       const depth = def.depth ?? 3.2;
@@ -563,6 +582,7 @@ export class LevelVisuals {
 
       const group = new THREE.Group();
       group.position.set(def.x, def.y, 0);
+      const swayExcludes = new Set<THREE.Object3D>();
 
       if (def.style === 'wall') {
         if (def.id.startsWith('bound-')) {
@@ -599,6 +619,7 @@ export class LevelVisuals {
           }
         }
         this.root.add(group);
+        this.freezeStaticTree(group);
         continue;
       }
 
@@ -613,18 +634,20 @@ export class LevelVisuals {
         body.receiveShadow = true;
         group.add(body);
 
-        const capMat = def.glowColor
-          ? this.trackMat(
-              new THREE.MeshStandardNodeMaterial({
-                map: this.stoneMat.map,
-                color: 0x7b92ba,
-                emissive: def.glowColor,
-                emissiveIntensity: 0.55,
-                roughness: 0.72,
-                metalness: 0.16,
-              }),
-            )
-          : this.stoneCapMat;
+        let capMat = this.stoneCapMat;
+        if (def.glowColor) {
+          capMat = stoneCapByColor.get(def.glowColor) ?? this.trackMat(
+            new THREE.MeshStandardNodeMaterial({
+              map: this.stoneMat.map,
+              color: 0x7b92ba,
+              emissive: def.glowColor,
+              emissiveIntensity: 0.55,
+              roughness: 0.72,
+              metalness: 0.16,
+            }),
+          );
+          stoneCapByColor.set(def.glowColor, capMat);
+        }
         const cap = new THREE.Mesh(
           this.trackGeo(new THREE.BoxGeometry(def.w + 0.14, 0.18, depth + 0.14)),
           capMat,
@@ -633,15 +656,17 @@ export class LevelVisuals {
         cap.receiveShadow = true;
         group.add(cap);
 
-        const rimMat = def.glowColor
-          ? this.trackMat(
-              new THREE.MeshBasicNodeMaterial({
-                color: def.glowColor,
-                transparent: true,
-                opacity: 0.46,
-              }),
-            )
-          : this.stoneRimMat;
+        let rimMat = this.stoneRimMat;
+        if (def.glowColor) {
+          rimMat = stoneRimByColor.get(def.glowColor) ?? this.trackMat(
+            new THREE.MeshBasicNodeMaterial({
+              color: def.glowColor,
+              transparent: true,
+              opacity: 0.46,
+            }),
+          );
+          stoneRimByColor.set(def.glowColor, rimMat);
+        }
         const rim = new THREE.Mesh(
           this.trackGeo(new THREE.BoxGeometry(def.w + 0.06, 0.045, 0.05)),
           rimMat,
@@ -652,6 +677,7 @@ export class LevelVisuals {
         if (def.h < 2.2) {
           this.addUnderRootsAndStalactites(
             group,
+            def.x,
             def.w,
             def.h,
             depth,
@@ -660,10 +686,12 @@ export class LevelVisuals {
             underLobeGeo,
             vineStemUnitGeo,
             vineDewGeo,
+            swayExcludes,
           );
         }
 
         this.root.add(group);
+        this.freezeStaticTree(group, swayExcludes);
         continue;
       }
 
@@ -689,17 +717,19 @@ export class LevelVisuals {
       cap.receiveShadow = true;
       group.add(cap);
 
-      const rimMat = def.glowColor
-        ? this.trackMat(
-            new THREE.MeshBasicNodeMaterial({
-              color: def.glowColor,
-              transparent: true,
-              opacity: 0.55,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-            }),
-          )
-        : this.mossRimMat;
+      let rimMat = this.mossRimMat;
+      if (def.glowColor) {
+        rimMat = mossRimByColor.get(def.glowColor) ?? this.trackMat(
+          new THREE.MeshBasicNodeMaterial({
+            color: def.glowColor,
+            transparent: true,
+            opacity: 0.55,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        mossRimByColor.set(def.glowColor, rimMat);
+      }
       const rim = new THREE.Mesh(
         this.trackGeo(new THREE.BoxGeometry(def.w + 0.18, 0.04, 0.06)),
         rimMat,
@@ -710,6 +740,7 @@ export class LevelVisuals {
       if (def.h <= 2.4 || def.oneWay) {
         this.addUnderRootsAndStalactites(
           group,
+          def.x,
           def.w,
           def.h,
           depth,
@@ -718,15 +749,18 @@ export class LevelVisuals {
           underLobeGeo,
           vineStemUnitGeo,
           vineDewGeo,
+          swayExcludes,
         );
       }
 
       this.root.add(group);
+      this.freezeStaticTree(group, swayExcludes);
     }
   }
 
   private addUnderRootsAndStalactites(
     group: THREE.Group,
+    platX: number,
     w: number,
     h: number,
     d: number,
@@ -735,6 +769,7 @@ export class LevelVisuals {
     lobeGeo: THREE.BufferGeometry,
     vineStemUnitGeo: THREE.BufferGeometry,
     vineDewGeo: THREE.BufferGeometry,
+    swayExcludes: Set<THREE.Object3D>,
   ): void {
     const count = Math.max(2, Math.min(8, Math.floor(w * 0.65)));
     const mat = isStone ? this.stoneMat : this.barkMat;
@@ -765,8 +800,10 @@ export class LevelVisuals {
         vinePivot.add(dew);
 
         group.add(vinePivot);
+        swayExcludes.add(vinePivot);
         this.swayItems.push({
           obj: vinePivot,
+          worldX: platX + rx + 0.12,
           baseRotZ: 0,
           amp: 0.07 + rand() * 0.05,
           speed: 1.1 + rand() * 0.7,
@@ -792,10 +829,14 @@ export class LevelVisuals {
     const vineStemGeo = this.trackGeo(new THREE.CylinderGeometry(0.018, 0.012, 1.0, 5));
     const vineDewGeo = this.trackGeo(new THREE.SphereGeometry(0.06, 6, 5));
 
+    const treeStripByColor = new Map<number, THREE.MeshStandardNodeMaterial>();
+    const branchRimByColor = new Map<number, THREE.MeshBasicNodeMaterial>();
+
     for (const tree of this.level.trees) {
       const group = new THREE.Group();
       group.name = `ClimbableTree-${tree.id}`;
       group.position.set(tree.x, tree.baseY, 0);
+      const swayExcludes = new Set<THREE.Object3D>();
 
       const trunkH = Math.max(2.5, tree.topY - tree.baseY);
       const halfW = Math.max(0.35, tree.trunkWidth * 0.5);
@@ -822,18 +863,20 @@ export class LevelVisuals {
       }
 
       // 2. Luminous vertical climbable moss/claw grip strips along both trunk edges
-      const stripMat = tree.glowColor
-        ? this.trackMat(
-            new THREE.MeshStandardNodeMaterial({
-              map: this.mossMat.map,
-              color: tree.glowColor,
-              emissive: tree.glowColor,
-              emissiveIntensity: 0.65,
-              roughness: 0.55,
-              metalness: 0.04,
-            }),
-          )
-        : this.treeClimbStripMat;
+      let stripMat = this.treeClimbStripMat;
+      if (tree.glowColor) {
+        stripMat = treeStripByColor.get(tree.glowColor) ?? this.trackMat(
+          new THREE.MeshStandardNodeMaterial({
+            map: this.mossMat.map,
+            color: tree.glowColor,
+            emissive: tree.glowColor,
+            emissiveIntensity: 0.65,
+            roughness: 0.55,
+            metalness: 0.04,
+          }),
+        );
+        treeStripByColor.set(tree.glowColor, stripMat);
+      }
 
       const stripH = Math.max(1.0, trunkH - 0.5);
       const stripGeo = this.trackGeo(new THREE.BoxGeometry(0.14, stripH, 0.42));
@@ -855,17 +898,19 @@ export class LevelVisuals {
       }
 
       // 3. Layered climbable one-way branches (Z=0 gameplay plane)
-      const branchRimMat = tree.glowColor
-        ? this.trackMat(
-            new THREE.MeshBasicNodeMaterial({
-              color: tree.glowColor,
-              transparent: true,
-              opacity: 0.52,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-            }),
-          )
-        : this.mossRimMat;
+      let branchRimMat = this.mossRimMat;
+      if (tree.glowColor) {
+        branchRimMat = branchRimByColor.get(tree.glowColor) ?? this.trackMat(
+          new THREE.MeshBasicNodeMaterial({
+            color: tree.glowColor,
+            transparent: true,
+            opacity: 0.52,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        branchRimByColor.set(tree.glowColor, branchRimMat);
+      }
 
       for (const b of tree.branches) {
         const localY = b.y - tree.baseY;
@@ -959,8 +1004,10 @@ export class LevelVisuals {
         vinePivot.add(dew);
 
         canopyGroup.add(vinePivot);
+        swayExcludes.add(vinePivot);
         this.swayItems.push({
           obj: vinePivot,
+          worldX: tree.x + side * rad * 0.55,
           baseRotZ: 0,
           amp: 0.065 + rand() * 0.04,
           speed: 0.95 + rand() * 0.55,
@@ -969,8 +1016,10 @@ export class LevelVisuals {
       }
 
       group.add(canopyGroup);
+      swayExcludes.add(canopyGroup);
       this.swayItems.push({
         obj: canopyGroup,
+        worldX: tree.x,
         baseRotZ: 0,
         amp: 0.024,
         speed: 0.72 + rand() * 0.25,
@@ -978,6 +1027,7 @@ export class LevelVisuals {
       });
 
       this.root.add(group);
+      this.freezeStaticTree(group, swayExcludes);
     }
   }
 
@@ -1191,7 +1241,7 @@ export class LevelVisuals {
   }
 
   private createPulleyWheel(
-    color: number,
+    hubMat: THREE.MeshStandardNodeMaterial,
     woodRingMat: THREE.MeshStandardNodeMaterial,
     rimGeo: THREE.BufferGeometry,
     spokeGeo: THREE.BufferGeometry,
@@ -1206,14 +1256,6 @@ export class LevelVisuals {
       wheel.add(spoke);
     }
 
-    const hubMat = this.trackMat(
-      new THREE.MeshStandardNodeMaterial({
-        color,
-        emissive: color,
-        emissiveIntensity: 1.9,
-        roughness: 0.2,
-      }),
-    );
     const hub = new THREE.Mesh(hubGeo, hubMat);
     hub.rotation.x = Math.PI * 0.5;
     wheel.add(hub);
@@ -1283,11 +1325,20 @@ export class LevelVisuals {
         group.add(post);
       }
 
-      const holdWheel = this.createPulleyWheel(def.color, woodRingMat, rimGeo, spokeGeo, hubGeo);
+      const hubMat = this.trackMat(
+        new THREE.MeshStandardNodeMaterial({
+          color: def.color,
+          emissive: def.color,
+          emissiveIntensity: 1.9,
+          roughness: 0.2,
+        }),
+      );
+
+      const holdWheel = this.createPulleyWheel(hubMat, woodRingMat, rimGeo, spokeGeo, hubGeo);
       holdWheel.position.set(def.holdWheelX, def.holdWheelY, -0.04);
       group.add(holdWheel);
 
-      const climbWheel = this.createPulleyWheel(def.color, woodRingMat, rimGeo, spokeGeo, hubGeo);
+      const climbWheel = this.createPulleyWheel(hubMat, woodRingMat, rimGeo, spokeGeo, hubGeo);
       climbWheel.position.set(def.climbWheelX, def.climbWheelY, -0.04);
       group.add(climbWheel);
 
@@ -1364,6 +1415,7 @@ export class LevelVisuals {
       this.root.add(group);
       this.ropeVisuals.set(def.id, {
         def,
+        worldX: (def.holdWheelX + def.climbWheelX) * 0.5,
         holdWheel,
         climbWheel,
         holdSegments,
@@ -1427,6 +1479,7 @@ export class LevelVisuals {
       this.root.add(group);
       this.plateVisuals.push({
         id: def.id,
+        worldX: def.x,
         targetId: def.targetId,
         latchId: def.latchId,
         slab,
@@ -1496,6 +1549,7 @@ export class LevelVisuals {
       this.root.add(group);
       this.latchVisuals.push({
         id: def.id,
+        worldX: def.x,
         crystal,
         halo,
         beam,
@@ -1626,6 +1680,7 @@ export class LevelVisuals {
       this.root.add(group);
       this.bashOrbVisuals.push({
         id: def.id,
+        worldX: def.x,
         group,
         core,
         ringA,
@@ -1755,6 +1810,7 @@ export class LevelVisuals {
       this.root.add(group);
       this.fragmentVisuals.push({
         id: def.id,
+        worldX: def.x,
         group,
         core,
         orbit,
@@ -1857,6 +1913,7 @@ export class LevelVisuals {
       this.root.add(group);
       this.checkpointVisuals.push({
         id: def.id,
+        worldX: def.x,
         flameGroup,
         flameMat,
         runeMat,
@@ -1915,6 +1972,7 @@ export class LevelVisuals {
       }
 
       this.root.add(group);
+      this.freezeStaticTree(group);
     }
   }
 
@@ -2242,7 +2300,10 @@ export class LevelVisuals {
     beatriz: CatRuntime,
     serena: CatRuntime,
     activeCatId: CatId,
+    cameraX?: number,
   ): void {
+    const hasCam = cameraX !== undefined;
+    const cullDist = 46;
     // 1. Dynamic Light Bridges & Spirit / Boss Gates
     for (const dp of this.dynamicPlatforms) {
       const triggered = this.isTriggerActive(dp.def.linkedTriggerId, puzzleState);
@@ -2287,6 +2348,7 @@ export class LevelVisuals {
 
     // 3. Rope Pulleys & Verlet Chains
     for (const [id, rv] of this.ropeVisuals) {
+      if (hasCam && Math.abs(rv.worldX - cameraX) > cullDist + 10) continue;
       const runtime = puzzleState.ropes.get(id);
       const tension = runtime ? runtime.tension : 0;
       const dTension = tension - rv.lastTension;
@@ -2335,6 +2397,7 @@ export class LevelVisuals {
 
     // 4. Pressure Plates
     for (const pv of this.plateVisuals) {
+      if (hasCam && Math.abs(pv.worldX - cameraX) > cullDist) continue;
       const pressed =
         Boolean(puzzleState.platesPressed.get(pv.id)) ||
         Boolean(pv.latchId && puzzleState.latchesActivated.has(pv.latchId));
@@ -2346,6 +2409,7 @@ export class LevelVisuals {
 
     // 5. Spirit Latches
     for (const lv of this.latchVisuals) {
+      if (hasCam && Math.abs(lv.worldX - cameraX) > cullDist) continue;
       const active = puzzleState.latchesActivated.has(lv.id);
       lv.crystal.rotation.y = time * (active ? 3.8 : 1.4);
       lv.crystal.position.y = lv.baseY + (active ? 0.22 : 0) + Math.sin(time * 2.6 + lv.baseY) * 0.08;
@@ -2366,6 +2430,7 @@ export class LevelVisuals {
 
     // 7. Spirit Bash Lantern Orbs + Dynamic 3D Aim Arrow (orb/partner/bomb)
     for (const bv of this.bashOrbVisuals) {
+      if (hasCam && Math.abs(bv.worldX - cameraX) > cullDist) continue;
       const cd = puzzleState.bashCooldowns.get(bv.id) ?? 0;
       const ready = cd <= 0.02;
       bv.group.position.y = bv.baseY + Math.sin(time * 2.2 + bv.baseY) * 0.1;
@@ -2390,6 +2455,7 @@ export class LevelVisuals {
 
     // 8. Collectible Spirit Fragments
     for (const fv of this.fragmentVisuals) {
+      if (hasCam && Math.abs(fv.worldX - cameraX) > cullDist) continue;
       const collected = puzzleState.collectedFragments.has(fv.id);
       if (collected) {
         if (fv.group.visible) {
@@ -2410,6 +2476,7 @@ export class LevelVisuals {
 
     // 9. Spirit Well Checkpoints
     for (const cpv of this.checkpointVisuals) {
+      if (hasCam && Math.abs(cpv.worldX - cameraX) > cullDist) continue;
       const activated = puzzleState.activatedCheckpoints.has(cpv.id);
       const isCurrent = puzzleState.currentCheckpointId === cpv.id;
       if (activated) {
@@ -2430,6 +2497,7 @@ export class LevelVisuals {
 
     // 10. Swaying Hanging Vines & Tree Canopies
     for (const item of this.swayItems) {
+      if (hasCam && Math.abs(item.worldX - cameraX) > cullDist) continue;
       item.obj.rotation.z = item.baseRotZ + Math.sin(time * item.speed + item.phase) * item.amp;
     }
 

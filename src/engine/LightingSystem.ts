@@ -24,12 +24,25 @@ interface PooledBounceLight {
 }
 
 interface FlashLight {
+  id: string;
+  active: boolean;
   x: number;
   y: number;
   color: THREE.Color;
   intensity: number;
   durationSec: number;
   timer: number;
+}
+
+interface ScoredAnchor {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  col: THREE.Color;
+  dist: number;
+  instIntensity: number;
+  score: number;
 }
 
 const BOUNCE_POOL_SIZE = 8;
@@ -55,6 +68,9 @@ export class LightingSystem {
   private readonly bouncePool: PooledBounceLight[] = [];
   private readonly anchors: BounceAnchor[] = [];
   private readonly tempFlashes: FlashLight[] = [];
+  private readonly candidates: ScoredAnchor[] = [];
+  private readonly assignedIds = new Set<string>();
+  private nextFlashId = 1;
 
   private readonly fog: THREE.FogExp2;
   private readonly bgColor: THREE.Color;
@@ -219,14 +235,43 @@ export class LightingSystem {
   }
 
   public flashLight(x: number, y: number, color: number, intensity: number, durationSec: number): void {
-    this.tempFlashes.push({
-      x,
-      y,
-      color: new THREE.Color(color),
-      intensity,
-      durationSec,
-      timer: durationSec,
-    });
+    let slot: FlashLight | undefined;
+    for (let i = 0; i < this.tempFlashes.length; i++) {
+      if (!this.tempFlashes[i].active) {
+        slot = this.tempFlashes[i];
+        break;
+      }
+    }
+    if (!slot) {
+      if (this.tempFlashes.length >= 16) {
+        slot = this.tempFlashes[0];
+        for (let i = 1; i < this.tempFlashes.length; i++) {
+          if (this.tempFlashes[i].timer < slot.timer) {
+            slot = this.tempFlashes[i];
+          }
+        }
+      } else {
+        slot = {
+          id: '',
+          active: true,
+          x: 0,
+          y: 0,
+          color: new THREE.Color(),
+          intensity: 0,
+          durationSec: 1,
+          timer: 0,
+        };
+        this.tempFlashes.push(slot);
+      }
+    }
+    slot.id = 'flash_' + (this.nextFlashId++);
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.color.setHex(color);
+    slot.intensity = intensity;
+    slot.durationSec = Math.max(0.01, durationSec);
+    slot.timer = slot.durationSec;
   }
 
   private setZoneTargets(z: ZoneDef): void {
@@ -274,10 +319,11 @@ export class LightingSystem {
     this.fog.color.lerp(this.targetFog, t);
     this.bgColor.lerp(this.targetBg, t);
 
-    // Directional shadow caster tracks camera X, stable Y
+    // Directional shadow caster tracks camera X & Y cleanly
     this.moonLight.position.x = camX - 6;
-    this.moonLight.target.position.x = camX;
-    this.moonLight.target.position.y = camY - 2;
+    this.moonLight.position.y = camY + 11;
+    this.moonLight.target.position.set(camX, camY - 2, 0);
+    this.moonLight.target.updateMatrixWorld();
 
     this.rimLight.position.x = camX + 4;
     this.rimLight.target.position.x = camX;
@@ -291,52 +337,45 @@ export class LightingSystem {
     this.serenaLight.intensity = 1.65 + Math.sin(time * 3.8 + 2.1) * 0.15;
 
     // Temporary Flashes
-    for (let i = this.tempFlashes.length - 1; i >= 0; i--) {
+    for (let i = 0; i < this.tempFlashes.length; i++) {
       const flash = this.tempFlashes[i];
+      if (!flash.active) continue;
       flash.timer -= safeDt;
       if (flash.timer <= 0) {
-        this.tempFlashes.splice(i, 1);
+        flash.active = false;
       }
     }
 
-    // Dynamic Bounce Lights (max 8)
-    interface ScoredAnchor {
-      id: string;
-      x: number;
-      y: number;
-      z: number;
-      col: THREE.Color;
-      dist: number;
-      instIntensity: number;
-      score: number;
-    }
-
-    const candidates: ScoredAnchor[] = [];
+    // Dynamic Bounce Lights (max 8, all permanently visible=true to prevent WebGPU LightsNode shader recompiles)
+    const candidates = this.candidates;
+    candidates.length = 0;
 
     // Score level anchors
-    for (const anc of this.anchors) {
+    for (let i = 0; i < this.anchors.length; i++) {
+      const anc = this.anchors[i];
       if (anc.isSanctuary && !puzzleState.bossDefeated) continue;
       const distToCam = Math.abs(anc.x - camX);
       if (distToCam > BOUNCE_ACTIVE_RANGE) continue;
       const atten = 1 - smoothstep(BOUNCE_FADE_START, BOUNCE_ACTIVE_RANGE, distToCam);
       const pulse = 1 + Math.sin(time * anc.pulseSpeed + anc.phase) * anc.pulseAmp;
       const instIntensity = anc.baseIntensity * pulse * atten;
-      if (instIntensity <= 0.05) continue;
+      if (instIntensity <= 0.01) continue;
       const score = (100 - distToCam) * atten * anc.priorityBias;
       candidates.push({ id: anc.id, x: anc.x, y: anc.y, z: anc.z, col: anc.color, dist: anc.distance, instIntensity, score });
     }
 
     // Score temporary flashes (highest priority)
-    let flashIdx = 0;
-    for (const flash of this.tempFlashes) {
+    for (let i = 0; i < this.tempFlashes.length; i++) {
+      const flash = this.tempFlashes[i];
+      if (!flash.active) continue;
       const distToCam = Math.abs(flash.x - camX);
       if (distToCam > BOUNCE_ACTIVE_RANGE) continue;
       const ratio = flash.timer / flash.durationSec;
       const ease = ratio * ratio * (3 - 2 * ratio);
       const instIntensity = flash.intensity * ease;
-      if (instIntensity <= 0.05) continue;
+      if (instIntensity <= 0.01) continue;
       candidates.push({
-        id: 'flash_' + (flashIdx++),
+        id: flash.id,
         x: flash.x,
         y: flash.y,
         z: 0.8,
@@ -348,28 +387,43 @@ export class LightingSystem {
     }
 
     candidates.sort((a, b) => b.score - a.score);
-    const topCandidates = candidates.slice(0, BOUNCE_POOL_SIZE);
-    const assignedIds = new Set(topCandidates.map(c => c.id));
+    const topCount = Math.min(BOUNCE_POOL_SIZE, candidates.length);
+    const assignedIds = this.assignedIds;
+    assignedIds.clear();
+    for (let i = 0; i < topCount; i++) {
+      assignedIds.add(candidates[i].id);
+    }
 
     // Free unused
-    for (const poolItem of this.bouncePool) {
+    for (let i = 0; i < this.bouncePool.length; i++) {
+      const poolItem = this.bouncePool[i];
       if (poolItem.assignedAnchorId && !assignedIds.has(poolItem.assignedAnchorId)) {
         poolItem.assignedAnchorId = null;
       }
     }
 
     // Assign and update
-    for (const cand of topCandidates) {
-      let poolItem = this.bouncePool.find(p => p.assignedAnchorId === cand.id);
+    for (let i = 0; i < topCount; i++) {
+      const cand = candidates[i];
+      let poolItem: PooledBounceLight | undefined;
+      for (let j = 0; j < this.bouncePool.length; j++) {
+        if (this.bouncePool[j].assignedAnchorId === cand.id) {
+          poolItem = this.bouncePool[j];
+          break;
+        }
+      }
       if (!poolItem) {
-        poolItem = this.bouncePool.find(p => p.assignedAnchorId === null);
-        if (poolItem) {
-          poolItem.assignedAnchorId = cand.id;
-          poolItem.currentIntensity = 0;
-          poolItem.light.position.set(cand.x, cand.y, cand.z);
-          poolItem.light.distance = cand.dist;
-          poolItem.targetColor.copy(cand.col);
-          poolItem.light.color.copy(cand.col);
+        for (let j = 0; j < this.bouncePool.length; j++) {
+          if (this.bouncePool[j].assignedAnchorId === null) {
+            poolItem = this.bouncePool[j];
+            poolItem.assignedAnchorId = cand.id;
+            poolItem.currentIntensity = 0;
+            poolItem.light.position.set(cand.x, cand.y, cand.z);
+            poolItem.light.distance = cand.dist;
+            poolItem.targetColor.copy(cand.col);
+            poolItem.light.color.copy(cand.col);
+            break;
+          }
         }
       }
       if (poolItem) {
@@ -384,12 +438,12 @@ export class LightingSystem {
       }
     }
 
-    for (const poolItem of this.bouncePool) {
+    for (let i = 0; i < this.bouncePool.length; i++) {
+      const poolItem = this.bouncePool[i];
       if (!poolItem.assignedAnchorId) {
         poolItem.currentIntensity += (0 - poolItem.currentIntensity) * (1 - Math.exp(-12 * safeDt));
       }
-      poolItem.light.intensity = poolItem.currentIntensity;
-      poolItem.light.visible = poolItem.currentIntensity > 0.01;
+      poolItem.light.intensity = poolItem.currentIntensity < 0.005 ? 0 : poolItem.currentIntensity;
     }
   }
 }

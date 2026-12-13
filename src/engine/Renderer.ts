@@ -21,7 +21,7 @@ export class GameRenderer {
     this.renderer.toneMappingExposure = 1.24;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   }
 
@@ -52,6 +52,52 @@ export class GameRenderer {
     const safeH = Math.max(1, Math.floor(height));
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(safeW, safeH, false);
+  }
+
+  /**
+   * Pre-warms every unique material shader & WebGPU render pipeline once at boot
+   * (including hidden VFX meshes and off-camera objects) against the exact
+   * RenderPipeline HDR attachment & constant PointLight count.
+   */
+  public warmup(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    if (!this.initialized) return;
+
+    const seenMats = new Set<THREE.Material>();
+    const savedVis = new Map<THREE.Object3D, boolean>();
+    const savedCulled: Array<{ mesh: THREE.Mesh; frustumCulled: boolean }> = [];
+
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      if (!mat || seenMats.has(mat)) return;
+      seenMats.add(mat);
+
+      // Ensure this representative mesh & its ancestor chain are visible and unculled for 1 warmup pass
+      let curr: THREE.Object3D | null = mesh;
+      while (curr) {
+        if (!savedVis.has(curr)) {
+          savedVis.set(curr, curr.visible);
+        }
+        curr.visible = true;
+        curr = curr.parent;
+      }
+      if (mesh.frustumCulled) {
+        savedCulled.push({ mesh, frustumCulled: true });
+        mesh.frustumCulled = false;
+      }
+    });
+
+    try {
+      this.render(scene, camera);
+    } finally {
+      for (const item of savedCulled) {
+        item.mesh.frustumCulled = item.frustumCulled;
+      }
+      for (const [obj, wasVisible] of savedVis.entries()) {
+        obj.visible = wasVisible;
+      }
+    }
   }
 
   public render(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {

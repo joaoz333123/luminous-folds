@@ -841,15 +841,42 @@ async function bootstrap(): Promise<void> {
   let fpsTimer = 0;
   let currentFps = 60;
 
+  // Sync initial scene state & pre-compile all unique shaders/pipelines once at boot
+  beatrizMesh.update(coop.beatriz, coop.activeCatId === 'beatriz', 1 / 60, totalTime);
+  serenaMesh.update(coop.serena, coop.activeCatId === 'serena', 1 / 60, totalTime);
+  levelVisuals.update(
+    1 / 60,
+    totalTime,
+    puzzleState,
+    coop.beatriz,
+    coop.serena,
+    coop.activeCatId,
+    camera.position.x,
+  );
+  enemyVisuals.update(1 / 60, totalTime, enemyState, level, camera.position.x);
+  lighting.update(
+    1 / 60,
+    totalTime,
+    { x: coop.beatriz.x, y: coop.beatriz.y },
+    { x: coop.serena.x, y: coop.serena.y },
+    camera.position.x,
+    camera.position.y,
+    level,
+    puzzleState,
+  );
+  atmosphere.update(1 / 60, totalTime, camera.position.x, camera.position.y);
+  gameRenderer.warmup(scene, camera);
+
   const frame = (now: number): void => {
     requestAnimationFrame(frame);
 
-    const rawDt = Math.min(0.05, Math.max(0.0001, (now - lastNow) / 1000));
+    const wallDt = Math.max(0.0001, (now - lastNow) / 1000);
+    const rawDt = Math.min(0.05, wallDt);
     lastNow = now;
     totalTime += rawDt;
 
     fpsFrames++;
-    fpsTimer += rawDt;
+    fpsTimer += wallDt;
     if (fpsTimer >= 0.4) {
       currentFps = Math.round(fpsFrames / fpsTimer);
       fpsFrames = 0;
@@ -1288,8 +1315,9 @@ async function bootstrap(): Promise<void> {
       coop.beatriz,
       coop.serena,
       coop.activeCatId,
+      camera.position.x,
     );
-    enemyVisuals.update(rawDt, totalTime, enemyState, level);
+    enemyVisuals.update(rawDt, totalTime, enemyState, level, camera.position.x);
     lighting.update(
       rawDt,
       totalTime,

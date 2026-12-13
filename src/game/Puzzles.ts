@@ -254,6 +254,17 @@ export function stepPuzzles(
       climberSwingInput = serena.ropeSwingVel;
     }
 
+    if (
+      rope.heldByCat === null &&
+      rope.climbedByCat === null &&
+      !rope.permanentlyLatched &&
+      rope.tension === 0 &&
+      Math.abs(rope.def.climbWheelX - beatriz.x) > 55 &&
+      Math.abs(rope.def.climbWheelX - serena.x) > 55
+    ) {
+      continue;
+    }
+
     stepRope(rope, dt, holderPos, climberT, climberSwingInput);
   }
 

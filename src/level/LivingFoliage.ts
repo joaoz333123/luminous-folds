@@ -413,9 +413,61 @@ export class LivingFoliage {
 
     return {
       offset: vec3(totalX.mul(bend), totalY.mul(bend), totalZ.mul(bend)),
-      ringGlow: ringWave,
-      catProximity: clamp(bPush.add(sPush), float(0.0), float(1.0)),
+      ringGlow: ringWave.toVarying('vFoliageRing'),
+      catProximity: clamp(bPush.add(sPush), float(0.0), float(1.0)).toVarying('vFoliageCat'),
     };
+  }
+
+  private addChunkedInstancedLayer(
+    name: string,
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    matrices: THREE.Matrix4[],
+    colors: THREE.Color[],
+    minX: number,
+    options: { castShadow: boolean; receiveShadow: boolean },
+  ): void {
+    if (matrices.length === 0) return;
+
+    const CHUNK_WIDTH = 48;
+    const buckets = new Map<number, { matrices: THREE.Matrix4[]; colors: THREE.Color[] }>();
+
+    for (let i = 0; i < matrices.length; i++) {
+      const m = matrices[i];
+      const x = m.elements[12];
+      const chunkIdx = Math.floor((x - minX) / CHUNK_WIDTH);
+      let bucket = buckets.get(chunkIdx);
+      if (!bucket) {
+        bucket = { matrices: [], colors: [] };
+        buckets.set(chunkIdx, bucket);
+      }
+      bucket.matrices.push(m);
+      bucket.colors.push(colors[i]);
+    }
+
+    for (const [chunkIdx, bucket] of buckets.entries()) {
+      const mesh = new THREE.InstancedMesh(geo, mat, bucket.matrices.length);
+      mesh.name = `${name}_chunk_${chunkIdx}`;
+      mesh.castShadow = options.castShadow;
+      mesh.receiveShadow = options.receiveShadow;
+      mesh.frustumCulled = true;
+      mesh.matrixAutoUpdate = false;
+
+      for (let i = 0; i < bucket.matrices.length; i++) {
+        mesh.setMatrixAt(i, bucket.matrices[i]);
+        mesh.setColorAt(i, bucket.colors[i]);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      if (mesh.boundingSphere) {
+        mesh.boundingSphere.radius += 1.2;
+      }
+      mesh.updateMatrix();
+
+      this.meshes.push(mesh);
+      this.root.add(mesh);
+    }
   }
 
   private buildAll(level: LevelData): void {
@@ -580,23 +632,17 @@ export class LivingFoliage {
         .add(this.uPulseColor.mul(disp.ringGlow).mul(tipGrad).mul(1.35))
         .add(instanceColor.mul(disp.catProximity).mul(tipGrad).mul(0.45));
 
-      const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, grassMatrices.length);
-      grassMesh.name = 'LivingGrassInstanced';
-      grassMesh.castShadow = false;
-      grassMesh.receiveShadow = true;
-      grassMesh.frustumCulled = false;
-
-      for (let i = 0; i < grassMatrices.length; i++) {
-        grassMesh.setMatrixAt(i, grassMatrices[i]);
-        grassMesh.setColorAt(i, grassColors[i]);
-      }
-      grassMesh.instanceMatrix.needsUpdate = true;
-      if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
-
       this.geometries.push(grassGeo);
       this.materials.push(grassMat);
-      this.meshes.push(grassMesh);
-      this.root.add(grassMesh);
+      this.addChunkedInstancedLayer(
+        'LivingGrassInstanced',
+        grassGeo,
+        grassMat,
+        grassMatrices,
+        grassColors,
+        level.worldBounds.minX,
+        { castShadow: false, receiveShadow: true },
+      );
     }
 
     // =========================================================================
@@ -669,40 +715,36 @@ export class LivingFoliage {
       petalMat.colorNode = instanceColor;
 
       // Ambient breathing + dramatic luminous bloom when Meow pulse wave sweeps over flowers!
-      const breath = sin(time.mul(2.15).add(positionLocal.x.mul(0.68))).mul(0.28).add(0.82);
+      const breath = sin(time.mul(2.15).add(positionLocal.x.mul(0.68)))
+        .mul(0.28)
+        .add(0.82)
+        .toVarying('vFlowerBreath');
       const proximityBloom = flowerDisp.catProximity.mul(0.95);
       const pulseBloom = flowerDisp.ringGlow.mul(2.65);
       petalMat.emissiveNode = instanceColor
         .mul(breath.add(proximityBloom))
         .add(mix(instanceColor, this.uPulseColor, float(0.65)).mul(pulseBloom));
 
-      const stemMesh = new THREE.InstancedMesh(stemGeo, stemMat, flowerMatrices.length);
-      stemMesh.name = 'LivingFlowerStems';
-      stemMesh.castShadow = false;
-      stemMesh.receiveShadow = true;
-      stemMesh.frustumCulled = false;
-
-      const petalMesh = new THREE.InstancedMesh(petalGeo, petalMat, flowerMatrices.length);
-      petalMesh.name = 'LivingFlowerPetals';
-      petalMesh.castShadow = false;
-      petalMesh.receiveShadow = false;
-      petalMesh.frustumCulled = false;
-
-      for (let i = 0; i < flowerMatrices.length; i++) {
-        stemMesh.setMatrixAt(i, flowerMatrices[i]);
-        stemMesh.setColorAt(i, flowerStemColors[i]);
-        petalMesh.setMatrixAt(i, flowerMatrices[i]);
-        petalMesh.setColorAt(i, flowerPetalColors[i]);
-      }
-      stemMesh.instanceMatrix.needsUpdate = true;
-      petalMesh.instanceMatrix.needsUpdate = true;
-      if (stemMesh.instanceColor) stemMesh.instanceColor.needsUpdate = true;
-      if (petalMesh.instanceColor) petalMesh.instanceColor.needsUpdate = true;
-
       this.geometries.push(stemGeo, petalGeo);
       this.materials.push(stemMat, petalMat);
-      this.meshes.push(stemMesh, petalMesh);
-      this.root.add(stemMesh, petalMesh);
+      this.addChunkedInstancedLayer(
+        'LivingFlowerStems',
+        stemGeo,
+        stemMat,
+        flowerMatrices,
+        flowerStemColors,
+        level.worldBounds.minX,
+        { castShadow: false, receiveShadow: true },
+      );
+      this.addChunkedInstancedLayer(
+        'LivingFlowerPetals',
+        petalGeo,
+        petalMat,
+        flowerMatrices,
+        flowerPetalColors,
+        level.worldBounds.minX,
+        { castShadow: false, receiveShadow: false },
+      );
     }
 
     // =========================================================================
@@ -755,27 +797,24 @@ export class LivingFoliage {
       });
 
       const capMask = smoothstep(float(0.4), float(0.65), uv().y);
-      const pulse = sin(time.mul(1.9).add(positionLocal.x.mul(0.85))).mul(0.32).add(1.18);
+      const pulse = sin(time.mul(1.9).add(positionLocal.x.mul(0.85)))
+        .mul(0.32)
+        .add(1.18)
+        .toVarying('vMushPulse');
       mushMat.colorNode = mix(vec3(0.76, 0.88, 0.85), instanceColor, capMask);
       mushMat.emissiveNode = instanceColor.mul(capMask).mul(pulse);
 
-      const mushMesh = new THREE.InstancedMesh(mushGeo, mushMat, mushMatrices.length);
-      mushMesh.name = 'InstancedMushrooms';
-      mushMesh.castShadow = false;
-      mushMesh.receiveShadow = true;
-      mushMesh.frustumCulled = false;
-
-      for (let i = 0; i < mushMatrices.length; i++) {
-        mushMesh.setMatrixAt(i, mushMatrices[i]);
-        mushMesh.setColorAt(i, mushColors[i]);
-      }
-      mushMesh.instanceMatrix.needsUpdate = true;
-      if (mushMesh.instanceColor) mushMesh.instanceColor.needsUpdate = true;
-
       this.geometries.push(mushGeo);
       this.materials.push(mushMat);
-      this.meshes.push(mushMesh);
-      this.root.add(mushMesh);
+      this.addChunkedInstancedLayer(
+        'InstancedMushrooms',
+        mushGeo,
+        mushMat,
+        mushMatrices,
+        mushColors,
+        level.worldBounds.minX,
+        { castShadow: false, receiveShadow: true },
+      );
     }
 
     // =========================================================================
@@ -820,23 +859,17 @@ export class LivingFoliage {
       fernMat.colorNode = instanceColor;
       fernMat.emissiveNode = instanceColor.mul(0.24);
 
-      const fernMesh = new THREE.InstancedMesh(fernGeo, fernMat, fernMatrices.length);
-      fernMesh.name = 'InstancedFerns';
-      fernMesh.castShadow = false;
-      fernMesh.receiveShadow = true;
-      fernMesh.frustumCulled = false;
-
-      for (let i = 0; i < fernMatrices.length; i++) {
-        fernMesh.setMatrixAt(i, fernMatrices[i]);
-        fernMesh.setColorAt(i, fernColors[i]);
-      }
-      fernMesh.instanceMatrix.needsUpdate = true;
-      if (fernMesh.instanceColor) fernMesh.instanceColor.needsUpdate = true;
-
       this.geometries.push(fernGeo);
       this.materials.push(fernMat);
-      this.meshes.push(fernMesh);
-      this.root.add(fernMesh);
+      this.addChunkedInstancedLayer(
+        'InstancedFerns',
+        fernGeo,
+        fernMat,
+        fernMatrices,
+        fernColors,
+        level.worldBounds.minX,
+        { castShadow: false, receiveShadow: true },
+      );
     }
 
     // =========================================================================
@@ -879,23 +912,17 @@ export class LivingFoliage {
       cushionMat.colorNode = instanceColor;
       cushionMat.emissiveNode = vec3(0.04, 0.16, 0.13);
 
-      const cushionMesh = new THREE.InstancedMesh(cushionGeo, cushionMat, cushionMatrices.length);
-      cushionMesh.name = 'InstancedMossCushions';
-      cushionMesh.castShadow = false;
-      cushionMesh.receiveShadow = true;
-      cushionMesh.frustumCulled = false;
-
-      for (let i = 0; i < cushionMatrices.length; i++) {
-        cushionMesh.setMatrixAt(i, cushionMatrices[i]);
-        cushionMesh.setColorAt(i, cushionColors[i]);
-      }
-      cushionMesh.instanceMatrix.needsUpdate = true;
-      if (cushionMesh.instanceColor) cushionMesh.instanceColor.needsUpdate = true;
-
       this.geometries.push(cushionGeo);
       this.materials.push(cushionMat);
-      this.meshes.push(cushionMesh);
-      this.root.add(cushionMesh);
+      this.addChunkedInstancedLayer(
+        'InstancedMossCushions',
+        cushionGeo,
+        cushionMat,
+        cushionMatrices,
+        cushionColors,
+        level.worldBounds.minX,
+        { castShadow: false, receiveShadow: true },
+      );
     }
   }
 

@@ -18,6 +18,7 @@ export class InputManager {
   private mouseBashHeld = false;
   private mouseBashPressed = false;
   private mouseBashReleased = false;
+  private mouseAttackPressed = false;
 
   private pointerNdcX = 0;
   private pointerNdcY = 0;
@@ -70,6 +71,20 @@ export class InputManager {
     return this.physicalKeys.has(code) || this.virtualKeys.has(code);
   }
 
+  private isCanvasTarget(target: EventTarget | null): boolean {
+    if (!target) return false;
+    if (
+      typeof HTMLCanvasElement !== 'undefined' &&
+      this.targetElement instanceof HTMLCanvasElement
+    ) {
+      return target === this.targetElement;
+    }
+    if (typeof HTMLCanvasElement !== 'undefined') {
+      return target instanceof HTMLCanvasElement;
+    }
+    return false;
+  }
+
   private handleKeyDown(e: KeyboardEvent): void {
     if (this.disposed) return;
 
@@ -98,6 +113,13 @@ export class InputManager {
 
   private handleMouseDown(e: MouseEvent): void {
     if (this.disposed) return;
+    if (e.button === 0) {
+      if (this.isCanvasTarget(e.target)) {
+        this.mouseAttackPressed = true;
+        this.updatePointerFromCoords(e.clientX, e.clientY);
+      }
+      return;
+    }
     if (e.button === 2) {
       if (this.shouldPreventDefault()) {
         e.preventDefault();
@@ -154,6 +176,13 @@ export class InputManager {
   public setVirtualKey(code: string, down: boolean): void {
     if (this.disposed) return;
 
+    if (code === 'MouseLeft') {
+      if (down) {
+        this.mouseAttackPressed = true;
+      }
+      return;
+    }
+
     if (code === 'MouseRight') {
       if (down && !this.mouseBashHeld) {
         this.mouseBashHeld = true;
@@ -186,9 +215,10 @@ export class InputManager {
     const down = this.isDown('KeyS') || this.isDown('ArrowDown');
 
     const spaceHeld = this.isDown('Space');
+    const spacePressed = this.justPressed.has('Space');
     const jumpHeld = spaceHeld || up;
     const jumpPressed =
-      this.justPressed.has('Space') ||
+      spacePressed ||
       this.justPressed.has('KeyW') ||
       this.justPressed.has('ArrowUp');
     const jumpReleased =
@@ -199,6 +229,7 @@ export class InputManager {
     const swapPressed =
       this.justPressed.has('Tab') || this.justPressed.has('KeyQ');
     const interactPressed = this.justPressed.has('KeyE');
+    const interactHeld = this.isDown('KeyE');
 
     const shiftHeld =
       this.isDown('ShiftLeft') || this.isDown('ShiftRight');
@@ -210,10 +241,22 @@ export class InputManager {
     const bashHeld = shiftHeld || this.mouseBashHeld;
     const bashPressed = shiftPressed || this.mouseBashPressed;
     const bashReleased =
-      (!bashHeld && (shiftReleased || this.mouseBashReleased));
+      !bashHeld && (shiftReleased || this.mouseBashReleased);
 
-    const callPressed =
-      this.justPressed.has('KeyF') || this.justPressed.has('KeyC');
+    const meowPressed =
+      this.justPressed.has('KeyC') || this.justPressed.has('KeyK');
+    const growlPressed =
+      this.justPressed.has('KeyV') || this.justPressed.has('KeyL');
+    const attackPressed =
+      this.justPressed.has('KeyJ') ||
+      this.justPressed.has('KeyX') ||
+      this.mouseAttackPressed;
+    const skipPressed =
+      spacePressed ||
+      this.justPressed.has('Escape') ||
+      this.justPressed.has('Enter');
+
+    const callPressed = this.justPressed.has('KeyF');
     const resetPressed = this.justPressed.has('KeyR');
     const pausePressed =
       this.justPressed.has('Escape') || this.justPressed.has('KeyP');
@@ -226,11 +269,17 @@ export class InputManager {
       jumpHeld,
       jumpPressed,
       jumpReleased,
+      spacePressed,
       swapPressed,
       interactPressed,
+      interactHeld,
       bashHeld,
       bashPressed,
       bashReleased,
+      meowPressed,
+      growlPressed,
+      attackPressed,
+      skipPressed,
       callPressed,
       resetPressed,
       pausePressed,
@@ -245,6 +294,7 @@ export class InputManager {
     this.justReleased.clear();
     this.mouseBashPressed = false;
     this.mouseBashReleased = false;
+    this.mouseAttackPressed = false;
   }
 
   public clearAll(): void {
@@ -255,6 +305,7 @@ export class InputManager {
     this.mouseBashHeld = false;
     this.mouseBashPressed = false;
     this.mouseBashReleased = false;
+    this.mouseAttackPressed = false;
   }
 
   public dispose(): void {

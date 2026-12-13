@@ -1,0 +1,91 @@
+{
+  "model": "gemini-3.8-flash-tts",
+  "voice": "pt-br-storyteller-9",
+  "clips": {
+    "prologue_1": {
+      "url": "/assets/narration/prologue_1.mp3",
+      "durationSec": 7.55,
+      "text": "Quando a geada acordou as teias antigas, nossa mãe não pediu socorro."
+    },
+    "prologue_2": {
+      "url": "/assets/narration/prologue_2.mp3",
+      "durationSec": 10.71,
+      "text": "Ela partiu o próprio calor em dois — brasa para o passo, luar para o olhar — e nos confiou à correnteza."
+    },
+    "prologue_3": {
+      "url": "/assets/narration/prologue_3.mp3",
+      "durationSec": 9.25,
+      "text": "Acordamos longe do ninho. Mas lá no alto, na Árvore Ancestral, uma última fagulha ainda respira."
+    },
+    "prologue_4": {
+      "url": "/assets/narration/prologue_4.mp3",
+      "durationSec": 6.14,
+      "text": "A floresta é grande demais para uma gata só. Ainda bem que somos duas."
+    },
+    "scene1": {
+      "url": "/assets/narration/scene1.mp3",
+      "durationSec": 8.87,
+      "text": "A voz de Beatriz corta o medo como faísca. A de Serena faz a floresta lembrar quem somos."
+    },
+    "scene2": {
+      "url": "/assets/narration/scene2.mp3",
+      "durationSec": 9.37,
+      "text": "Sozinhas, somos pequenas demais para aquelas garras. Mas um galho cai pesado quando alguém sabe chamar."
+    },
+    "scene3": {
+      "url": "/assets/narration/scene3.mp3",
+      "durationSec": 8.61,
+      "text": "Por um instante, o frio lá em cima parece distante. Com o calor da irmã ao lado, nenhuma ravina assusta."
+    },
+    "scene4": {
+      "url": "/assets/narration/scene4.mp3",
+      "durationSec": 11.54,
+      "text": "A água guarda o que o vento levou. Serena chama baixinho — e Beatriz responde com a única promessa que sabe fazer."
+    },
+    "scene5": {
+      "url": "/assets/narration/scene5.mp3",
+      "durationSec": 11.14,
+      "text": "A flor da mãe jaz apagada sob a geada. Se o escuro tentar nos derrubar, não corra — fique perto do meu passo."
+    },
+    "scene6": {
+      "url": "/assets/narration/scene6.mp3",
+      "durationSec": 7.25,
+      "text": "Falta pouco. Lá em cima o ninho ainda nos espera — e agora o vento corre a nosso favor."
+    },
+    "scene7": {
+      "url": "/assets/narration/scene7.mp3",
+      "durationSec": 7.01,
+      "text": "A Tecelã-Raiz guarda o inverno com garras e seda. Nós guardamos uma à outra."
+    },
+    "scene8_1": {
+      "url": "/assets/narration/scene8_1.mp3",
+      "durationSec": 9.32,
+      "text": "Na copa enfim quieta, o calor da mãe regressa — não para ficar, mas para vê-las inteiras."
+    },
+    "scene8_2": {
+      "url": "/assets/narration/scene8_2.mp3",
+      "durationSec": 9.89,
+      "text": "O luar ainda tem fendas. Mas onde duas irmãs dormem juntas, o inverno nunca mais entra."
+    },
+    "toast_fragment": {
+      "url": "/assets/narration/toast_fragment.mp3",
+      "durationSec": 6.8,
+      "text": "Uma centelha do ronronar de Mirela — o caminho até a copa é por aqui."
+    },
+    "toast_downed": {
+      "url": "/assets/narration/toast_downed.mp3",
+      "durationSec": 3.4,
+      "text": "Não deixe o calor escapar — corra e lamba sua irmã!"
+    },
+    "toast_revive": {
+      "url": "/assets/narration/toast_revive.mp3",
+      "durationSec": 4.08,
+      "text": "O gesto antigo da mãe ainda mora na ponta da língua."
+    },
+    "victory": {
+      "url": "/assets/narration/victory.mp3",
+      "durationSec": 15.18,
+      "text": "No oco iluminado da Árvore Ancestral, Beatriz e Serena descobriram que a promessa de Mirela nunca se apagou — viveu o tempo todo no calor entre uma irmã e outra."
+    }
+  }
+}

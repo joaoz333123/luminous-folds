@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import type { LevelData, Vec2, WaterPoolDef } from '../types.ts';
+import type { LevelData, MirelaMode, Vec2, WaterPoolDef } from '../types.ts';
 
 interface HangingVineEntry {
   group: THREE.Group;
@@ -91,9 +91,23 @@ interface SwapRibbon {
   baseColor: THREE.Color;
 }
 
-const AMBIENT_SPORE_COUNT = 340;
-const MAX_DYNAMIC_PARTICLES = 280;
+interface AcousticRing {
+  active: boolean;
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicNodeMaterial;
+  age: number;
+  life: number;
+  delay: number;
+  maxRadius: number;
+}
+
+const AMBIENT_SPORE_COUNT = 320;
+const SPORE_WINDOW_HALF_W = 28;
+const SPORE_WINDOW_MIN_DY = -11;
+const SPORE_WINDOW_MAX_DY = 13.5;
+const MAX_DYNAMIC_PARTICLES = 440;
 const MAX_SWAP_RIBBONS = 6;
+const MAX_ACOUSTIC_RINGS = 10;
 const RIBBON_SEGMENTS = 24;
 
 function mulberry32(seed: number): () => number {
@@ -146,6 +160,18 @@ export class AtmosphereVFX {
   private readonly swapRibbons: SwapRibbon[] = [];
   private ribbonCursor = 0;
 
+  private readonly acousticRings: AcousticRing[] = [];
+  private ringCursor = 0;
+
+  // Mirela spiritual silhouette (visible only during Scene #4 water reflection & Scene #8 Sanctuary embrace)
+  private readonly mirelaGroup = new THREE.Group();
+  private readonly mirelaBodyMesh: THREE.Mesh;
+  private readonly mirelaBodyMat: THREE.MeshBasicNodeMaterial;
+  private readonly mirelaHaloMesh: THREE.Mesh;
+  private readonly mirelaHaloMat: THREE.MeshBasicNodeMaterial;
+  private mirelaOpacity = 0;
+  private mirelaMoteTimer = 0;
+
   // Reusable math objects (zero allocations in update loop)
   private readonly dummyMatrix = new THREE.Matrix4();
   private readonly dummyPos = new THREE.Vector3();
@@ -186,19 +212,27 @@ export class AtmosphereVFX {
     // 2. Reflective animated water pools
     this.buildWaterPools(level.waterPools);
 
-    // 3. Ambient bioluminescent spores & fireflies (340 orbs via InstancedMesh for WebGPU size fidelity)
+    // 3. Ambient bioluminescent spores & fireflies (320 orbs wrapped in cameraX ± 28u window)
     const orbTex = this.createSoftOrbTexture();
     this.ambientMesh = this.buildAmbientSpores(orbTex);
 
-    // 4. Dynamic VFX particle pool & luminous swap beam ribbons
+    // 4. Dynamic VFX particle pool, luminous swap beam ribbons & acoustic ring pool
     const sparkTex = this.createSparkOrbTexture();
     this.dynamicMesh = this.buildDynamicParticlePool(sparkTex);
     this.buildSwapRibbonPool();
+    this.buildAcousticRingPool();
+
+    // 5. Mirela spirit silhouette (hidden until Scene #4 reflection or Scene #8 embrace)
+    const mirelaParts = this.buildMirelaSpirit(orbTex);
+    this.mirelaBodyMesh = mirelaParts.bodyMesh;
+    this.mirelaBodyMat = mirelaParts.bodyMat;
+    this.mirelaHaloMesh = mirelaParts.haloMesh;
+    this.mirelaHaloMat = mirelaParts.haloMat;
   }
 
   private sampleTerrainY(level: LevelData, x: number): { lowY: number; highY: number } {
-    let lowY = level.spawnEmber.y - 1.0;
-    let highY = level.spawnEmber.y + 6.0;
+    let lowY = level.spawnBeatriz.y - 1.0;
+    let highY = level.spawnBeatriz.y + 6.0;
     let found = false;
 
     for (let i = 0; i < level.platforms.length; i++) {
@@ -223,7 +257,7 @@ export class AtmosphereVFX {
   // LAYER 1: Far Canopy Backdrop (Z = -34)
   // ---------------------------------------------------------------------------
   private buildFarCanopyBackdrop(loader: THREE.TextureLoader): void {
-    const spanW = this.bounds.maxX - this.bounds.minX + 140;
+    const spanW = Math.max(470, this.bounds.maxX - this.bounds.minX + 180);
     const centerX = (this.bounds.minX + this.bounds.maxX) * 0.5;
     const centerY = (this.bounds.minY + this.bounds.maxY) * 0.5 + 5.5;
     const height = 74;
@@ -275,7 +309,7 @@ export class AtmosphereVFX {
   // LAYER 2: Mid-Far Mystical Ridges & Glowing Spirit Tree Silhouettes (Z = -23)
   // ---------------------------------------------------------------------------
   private buildMidFarMysticalRidges(): void {
-    const spanW = this.bounds.maxX - this.bounds.minX + 115;
+    const spanW = Math.max(450, this.bounds.maxX - this.bounds.minX + 140);
     const centerX = (this.bounds.minX + this.bounds.maxX) * 0.5;
     const centerY = (this.bounds.minY + this.bounds.maxY) * 0.5 + 1.5;
     const height = 46;
@@ -331,7 +365,7 @@ export class AtmosphereVFX {
   // LAYER 3: Midground Ancient Forest Layer (Z = -13.5)
   // ---------------------------------------------------------------------------
   private buildMidgroundForest(loader: THREE.TextureLoader): void {
-    const spanW = this.bounds.maxX - this.bounds.minX + 85;
+    const spanW = Math.max(430, this.bounds.maxX - this.bounds.minX + 110);
     const centerX = (this.bounds.minX + this.bounds.maxX) * 0.5;
     const centerY = (this.bounds.minY + this.bounds.maxY) * 0.5 + 0.5;
     const height = 34;
@@ -411,8 +445,8 @@ export class AtmosphereVFX {
       podLilacMat
     );
 
-    const startX = this.bounds.minX - 10;
-    const endX = this.bounds.maxX + 10;
+    const startX = Math.min(-25, this.bounds.minX - 25);
+    const endX = Math.max(445, this.bounds.maxX + 35);
     let cursorX = startX;
 
     while (cursorX <= endX) {
@@ -521,12 +555,12 @@ export class AtmosphereVFX {
   }
 
   // ---------------------------------------------------------------------------
-  // LAYER 5: Volumetric God Rays (24 slanted light shafts, Z = -8 to -2)
+  // LAYER 5: Volumetric God Rays (38 slanted light shafts across 0..412, Z = -8 to -2)
   // ---------------------------------------------------------------------------
   private buildVolumetricGodRays(level: LevelData): void {
     const rng = mulberry32(88317);
     const rayTex = this.createGodRayTexture();
-    const rayCount = 24;
+    const rayCount = 38;
     const span = this.bounds.maxX - this.bounds.minX;
 
     const rayTints = [0x90d6ff, 0x70ecff, 0xb9d8ff, 0x86ffe8, 0xd8c8ff];
@@ -620,8 +654,9 @@ export class AtmosphereVFX {
     this.geometriesToDispose.push(fernGeo, hangMossGeo);
 
     // Lower screen-margin silhouetted fern fronds & dark mossy root arcs
-    let cursorX = this.bounds.minX - 6;
-    while (cursorX <= this.bounds.maxX + 6) {
+    let cursorX = Math.min(-20, this.bounds.minX - 20);
+    const fgEndX = Math.max(435, this.bounds.maxX + 25);
+    while (cursorX <= fgEndX) {
       const x = cursorX + (rng() - 0.5) * 2.5;
       const { lowY } = this.sampleTerrainY(level, x);
       const z = 3.9 + rng() * 1.3; // Z = +3.9 to +5.2
@@ -646,8 +681,8 @@ export class AtmosphereVFX {
     }
 
     // Upper screen-margin overhanging branches & trailing silhouette moss
-    cursorX = this.bounds.minX - 4;
-    while (cursorX <= this.bounds.maxX + 6) {
+    cursorX = Math.min(-18, this.bounds.minX - 18);
+    while (cursorX <= fgEndX) {
       const x = cursorX + (rng() - 0.5) * 3.0;
       const { highY } = this.sampleTerrainY(level, x);
       const z = 4.1 + rng() * 1.25; // Z = +4.1 to +5.35
@@ -862,8 +897,9 @@ export class AtmosphereVFX {
     for (let i = 0; i < AMBIENT_SPORE_COUNT; i++) {
       const col = palette[Math.floor(rng() * palette.length)];
       const spore: AmbientSpore = {
-        x: this.minSporeX + rng() * (this.maxSporeX - this.minSporeX),
-        y: this.minSporeY + rng() * (this.maxSporeY - this.minSporeY),
+        // Seed relative to initial camera window; wrapped smoothly around cameraX ± 28u every frame
+        x: (rng() * 2 - 1) * SPORE_WINDOW_HALF_W,
+        y: SPORE_WINDOW_MIN_DY + rng() * (SPORE_WINDOW_MAX_DY - SPORE_WINDOW_MIN_DY),
         z: -9.5 + rng() * 12.2, // Spans from background through gameplay plane to near foreground
         baseSize: 0.14 + rng() * 0.34,
         riseSpeed: 0.14 + rng() * 0.42,
@@ -1030,6 +1066,167 @@ export class AtmosphereVFX {
     }
   }
 
+  private buildAcousticRingPool(): void {
+    const ringGeo = new THREE.RingGeometry(0.84, 1.0, 36);
+    this.geometriesToDispose.push(ringGeo);
+
+    for (let i = 0; i < MAX_ACOUSTIC_RINGS; i++) {
+      const mat = new THREE.MeshBasicNodeMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      this.materialsToDispose.push(mat);
+
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.visible = false;
+      mesh.renderOrder = 23;
+      this.root.add(mesh);
+
+      this.acousticRings.push({
+        active: false,
+        mesh,
+        material: mat,
+        age: 0,
+        life: 0.65,
+        delay: 0,
+        maxRadius: 6,
+      });
+    }
+  }
+
+  private buildMirelaSpirit(orbTex: THREE.Texture): {
+    bodyMesh: THREE.Mesh;
+    bodyMat: THREE.MeshBasicNodeMaterial;
+    haloMesh: THREE.Mesh;
+    haloMat: THREE.MeshBasicNodeMaterial;
+  } {
+    this.mirelaGroup.name = 'MirelaSpiritSilhouette';
+    this.mirelaGroup.visible = false;
+
+    const mirelaTex = this.createMirelaSilhouetteTexture();
+    const bodyGeo = new THREE.PlaneGeometry(1.9, 1.9);
+    const bodyMat = new THREE.MeshBasicNodeMaterial({
+      map: mirelaTex,
+      color: 0xdceeff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+
+    const haloGeo = new THREE.PlaneGeometry(3.4, 3.4);
+    const haloMat = new THREE.MeshBasicNodeMaterial({
+      map: orbTex,
+      color: 0xbadcff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+
+    this.geometriesToDispose.push(bodyGeo, haloGeo);
+    this.materialsToDispose.push(bodyMat, haloMat);
+
+    const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+    haloMesh.position.z = -0.05;
+    haloMesh.renderOrder = 18;
+
+    const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+    bodyMesh.position.z = 0.05;
+    bodyMesh.renderOrder = 19;
+
+    this.mirelaGroup.add(haloMesh, bodyMesh);
+    this.root.add(this.mirelaGroup);
+
+    return { bodyMesh, bodyMat, haloMesh, haloMat };
+  }
+
+  private createMirelaSilhouetteTexture(): THREE.Texture {
+    const S = 256;
+    const canvas = makeCanvas(S, S);
+    if (!canvas) return fallbackTexture(220, 238, 255, 220);
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, S, S);
+
+      // Soft pearlescent spirit backlight
+      const aura = ctx.createRadialGradient(128, 128, 16, 128, 128, 112);
+      aura.addColorStop(0.0, 'rgba(235, 246, 255, 0.55)');
+      aura.addColorStop(0.5, 'rgba(175, 214, 255, 0.22)');
+      aura.addColorStop(1.0, 'rgba(130, 180, 255, 0.0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(128, 128, 112, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Gentle seated Scottish Fold mother silhouette (rounded head, folded-down ears, curled tail)
+      const bodyGrad = ctx.createLinearGradient(0, 52, 0, 226);
+      bodyGrad.addColorStop(0.0, 'rgba(255, 252, 245, 0.94)');
+      bodyGrad.addColorStop(0.55, 'rgba(205, 232, 255, 0.78)');
+      bodyGrad.addColorStop(1.0, 'rgba(160, 200, 255, 0.18)');
+      ctx.fillStyle = bodyGrad;
+
+      // Seated torso
+      ctx.beginPath();
+      ctx.ellipse(128, 168, 44, 52, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Curled graceful tail wrapping base
+      ctx.strokeStyle = 'rgba(225, 242, 255, 0.85)';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(162, 198);
+      ctx.quadraticCurveTo(204, 188, 194, 148);
+      ctx.quadraticCurveTo(188, 128, 174, 136);
+      ctx.stroke();
+
+      // Iconic round Scottish Fold head
+      ctx.beginPath();
+      ctx.arc(128, 96, 36, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Signature wide folded-forward Scottish Fold ear caps
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(128 + side * 30, 74, 16, 10, side * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Gentle closed smiling maternal eyes (two delicate warm crescents)
+      ctx.strokeStyle = 'rgba(105, 145, 195, 0.65)';
+      ctx.lineWidth = 3;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(128 + side * 13, 98, 7, Math.PI * 0.15, Math.PI * 0.85);
+        ctx.stroke();
+      }
+
+      // Starlight spirit heart glow on chest
+      const heart = ctx.createRadialGradient(128, 146, 2, 128, 146, 28);
+      heart.addColorStop(0.0, 'rgba(255, 245, 210, 0.95)');
+      heart.addColorStop(0.5, 'rgba(255, 215, 155, 0.4)');
+      heart.addColorStop(1.0, 'rgba(255, 215, 155, 0.0)');
+      ctx.fillStyle = heart;
+      ctx.beginPath();
+      ctx.arc(128, 146, 28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.texturesToDispose.push(tex);
+    return tex;
+  }
+
   private allocParticle(): DynamicParticle {
     const p = this.dynamicParticles[this.dynamicCursor];
     this.dynamicCursor = (this.dynamicCursor + 1) % MAX_DYNAMIC_PARTICLES;
@@ -1165,6 +1362,178 @@ export class AtmosphereVFX {
     this.spawnBurst(to.x, to.y + 0.08, color, 10, 3.8);
   }
 
+  /**
+   * Expanding concentric luminous acoustic rings (Meow, Growl, Acoustic Bell, Explosion shockwave).
+   */
+  public spawnAcousticRing(x: number, y: number, color: number, radius = 8.5): void {
+    const ringCount = radius >= 5 ? 2 : 1;
+    for (let k = 0; k < ringCount; k++) {
+      const ring = this.acousticRings[this.ringCursor];
+      this.ringCursor = (this.ringCursor + 1) % MAX_ACOUSTIC_RINGS;
+
+      ring.active = true;
+      ring.age = 0;
+      ring.delay = k * 0.1;
+      ring.life = 0.52 + Math.min(0.35, radius * 0.032);
+      ring.maxRadius = Math.max(1.8, radius * (k === 0 ? 1.0 : 0.78));
+      ring.mesh.position.set(x, y, 0.58 + k * 0.04);
+      ring.mesh.scale.setScalar(0.18);
+      ring.mesh.visible = k === 0;
+      ring.material.color.setHex(color);
+      ring.material.opacity = k === 0 ? 0.9 : 0;
+    }
+
+    // Subtle acoustic sparkle halo
+    this.spawnBurst(x, y, color, 8, Math.min(4.5, radius * 0.45));
+  }
+
+  /**
+   * Dramatic Volatile Bomb explosion blast with shockwave ring & fiery sparks.
+   */
+  public spawnExplosionBurst(x: number, y: number, color = 0xff7b38): void {
+    this.spawnAcousticRing(x, y, color, 4.2);
+    this.spawnBurst(x, y, color, 28, 8.2);
+    this.spawnBurst(x, y, 0xffe49c, 16, 5.2);
+  }
+
+  /**
+   * Soft rising warm healing particles for Licking/Reviving and affectionate Idle Grooming.
+   */
+  public spawnHealMotes(x: number, y: number, color = 0xffdfa8, count = 10): void {
+    this.scratchColor.setHex(color);
+    const n = clamp(Math.round(count), 1, 32);
+    for (let i = 0; i < n; i++) {
+      const p = this.allocParticle();
+      p.active = true;
+      p.isArc = false;
+      p.x = x + (Math.random() - 0.5) * 0.85;
+      p.y = y + (Math.random() - 0.5) * 0.35;
+      p.z = 0.65 + (Math.random() - 0.5) * 0.3;
+      p.vx = (Math.random() - 0.5) * 0.7;
+      p.vy = 1.15 + Math.random() * 1.4;
+      p.gravity = 0.35;
+      p.drag = 1.2;
+      p.age = 0;
+      p.life = 0.65 + Math.random() * 0.55;
+      p.startSize = 0.16 + Math.random() * 0.18;
+      p.endSize = 0.02;
+      p.r = Math.min(2.1, this.scratchColor.r * 1.45 + 0.15);
+      p.g = Math.min(2.1, this.scratchColor.g * 1.45 + 0.15);
+      p.b = Math.min(2.1, this.scratchColor.b * 1.45 + 0.15);
+    }
+  }
+
+  /**
+   * Directional claw swipe / metallic shield clang sparks.
+   */
+  public spawnClawSparks(x: number, y: number, color: number, facing: 1 | -1 = 1): void {
+    this.scratchColor.setHex(color);
+    for (let i = 0; i < 14; i++) {
+      const p = this.allocParticle();
+      const spread = (Math.random() - 0.5) * 1.35;
+      const spd = 3.8 + Math.random() * 4.8;
+      p.active = true;
+      p.isArc = false;
+      p.x = x + facing * 0.25 + (Math.random() - 0.5) * 0.2;
+      p.y = y + (Math.random() - 0.5) * 0.35;
+      p.z = 0.68 + (Math.random() - 0.5) * 0.25;
+      p.vx = Math.cos(spread) * spd * facing;
+      p.vy = Math.sin(spread) * spd + 1.2;
+      p.gravity = -5.5;
+      p.drag = 3.2;
+      p.age = 0;
+      p.life = 0.22 + Math.random() * 0.24;
+      p.startSize = 0.2 + Math.random() * 0.16;
+      p.endSize = 0.015;
+      p.r = Math.min(2.4, this.scratchColor.r * 1.65 + 0.25);
+      p.g = Math.min(2.4, this.scratchColor.g * 1.65 + 0.25);
+      p.b = Math.min(2.4, this.scratchColor.b * 1.65 + 0.25);
+    }
+  }
+
+  /**
+   * Emits soft silver-pearl spirit motes for Mirela's appearances (Scene #4 reflection & Scene #8 embrace).
+   */
+  public spawnMirelaMotes(x: number, y: number, count = 24): void {
+    const n = clamp(Math.round(count), 1, 48);
+    for (let i = 0; i < n; i++) {
+      const p = this.allocParticle();
+      const ang = (i / n) * Math.PI * 2 + Math.random() * 0.35;
+      const rad = 0.25 + Math.random() * 0.95;
+      p.active = true;
+      p.isArc = false;
+      p.x = x + Math.cos(ang) * rad;
+      p.y = y + Math.sin(ang) * rad * 0.85;
+      p.z = 0.5 + (Math.random() - 0.5) * 0.4;
+      p.vx = Math.cos(ang) * (0.35 + Math.random() * 0.55);
+      p.vy = 0.85 + Math.random() * 1.35;
+      p.gravity = 0.15;
+      p.drag = 0.9;
+      p.age = 0;
+      p.life = 0.9 + Math.random() * 0.85;
+      p.startSize = 0.18 + Math.random() * 0.22;
+      p.endSize = 0.02;
+      const warm = i % 3 === 0;
+      p.r = warm ? 1.85 : 1.45;
+      p.g = warm ? 1.65 : 1.65;
+      p.b = warm ? 1.35 : 2.0;
+    }
+  }
+
+  /**
+   * Updates Mirela's spiritual silhouette during Scene #4 (water reflection) & Scene #8 (Sanctuary embrace).
+   */
+  public updateMirela(
+    mode: MirelaMode,
+    anchor: Vec2 | null,
+    dt: number,
+    time: number,
+  ): void {
+    const safeDt = clamp(dt, 0.0001, 0.1);
+    const active = mode !== 'none' && anchor !== null;
+    const targetOpacity = active ? (mode === 'reflection' ? 0.68 : 0.9) : 0;
+
+    this.mirelaOpacity += (targetOpacity - this.mirelaOpacity) * (1 - Math.exp(-safeDt * 3.8));
+    if (this.mirelaOpacity < 0.015) {
+      this.mirelaGroup.visible = false;
+      return;
+    }
+
+    this.mirelaGroup.visible = true;
+    if (anchor) {
+      if (mode === 'reflection') {
+        // Inverted rippling spirit reflection on the mirror cavern water surface
+        const wobbleX = Math.sin(time * 3.2) * 0.06;
+        this.mirelaGroup.position.set(anchor.x + wobbleX, anchor.y - 0.52, 0.35);
+        this.mirelaBodyMesh.scale.set(1.0 + Math.sin(time * 4.5) * 0.04, -0.92, 1);
+        this.mirelaBodyMat.color.setHex(0xcbe8ff);
+        this.mirelaHaloMat.color.setHex(0x88d8ff);
+      } else {
+        // Gentle luminous descent embracing Beatriz & Serena in the Ancestral Sanctuary
+        const hoverY = Math.sin(time * 1.9) * 0.14;
+        this.mirelaGroup.position.set(anchor.x, anchor.y + 1.5 + hoverY, 0.45);
+        this.mirelaBodyMesh.scale.set(1.18, 1.18, 1);
+        this.mirelaBodyMat.color.setHex(0xfff2d8);
+        this.mirelaHaloMat.color.setHex(0xd8c6ff);
+      }
+
+      this.mirelaMoteTimer -= safeDt;
+      if (this.mirelaMoteTimer <= 0) {
+        this.mirelaMoteTimer = mode === 'embrace' ? 0.22 : 0.38;
+        this.spawnMirelaMotes(
+          this.mirelaGroup.position.x,
+          this.mirelaGroup.position.y,
+          mode === 'embrace' ? 5 : 3,
+        );
+      }
+    }
+
+    const shimmer = 0.88 + 0.12 * Math.sin(time * 3.8);
+    this.mirelaBodyMat.opacity = this.mirelaOpacity * shimmer;
+    this.mirelaHaloMat.opacity = this.mirelaOpacity * 0.55 * shimmer;
+    this.mirelaHaloMesh.scale.setScalar(1.0 + Math.sin(time * 2.1) * 0.08);
+  }
+
   private updateRibbonGeometry(ribbon: SwapRibbon, halfWidth: number): void {
     const pos = ribbon.positions;
     const { p0x, p0y, p1x, p1y, p2x, p2y } = ribbon;
@@ -1206,7 +1575,7 @@ export class AtmosphereVFX {
   // ---------------------------------------------------------------------------
   // FRAME UPDATE
   // ---------------------------------------------------------------------------
-  public update(dt: number, time: number, _cameraX: number, _cameraY: number): void {
+  public update(dt: number, time: number, cameraX: number, cameraY: number): void {
     const safeDt = clamp(dt, 0.0001, 0.1);
 
     // 1. Drift background valley mist
@@ -1245,20 +1614,30 @@ export class AtmosphereVFX {
       w.reflectionMesh.scale.y = 0.96 + 0.05 * Math.sin(time * 1.4 + w.phase);
     }
 
-    // 5. Update 340 ambient bioluminescent spores & fireflies
-    const spanY = this.maxSporeY - this.minSporeY;
+    // 5. Update 320 ambient bioluminescent spores wrapped smoothly inside cameraX ± 28u window
+    const winW = SPORE_WINDOW_HALF_W * 2;
+    const winH = SPORE_WINDOW_MAX_DY - SPORE_WINDOW_MIN_DY;
+    const minWX = cameraX - SPORE_WINDOW_HALF_W;
+    const minWY = cameraY + SPORE_WINDOW_MIN_DY;
+
     for (let i = 0; i < AMBIENT_SPORE_COUNT; i++) {
       const s = this.ambientSpores[i];
       s.y += s.riseSpeed * safeDt;
-      if (s.y > this.maxSporeY) {
-        s.y -= spanY;
-      }
 
-      const drawX = s.x + Math.sin(time * s.swayFreq + s.phase) * s.swayAmp;
+      // Wrap X and Y cleanly around camera so spore density stays lush across all 412 units!
+      let relX = (s.x - minWX) % winW;
+      if (relX < 0) relX += winW;
+      const wrappedX = minWX + relX;
+
+      let relY = (s.y - minWY) % winH;
+      if (relY < 0) relY += winH;
+      const wrappedY = minWY + relY;
+
+      const drawX = wrappedX + Math.sin(time * s.swayFreq + s.phase) * s.swayAmp;
       const twinkle = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time * s.pulseFreq + s.phase));
       const size = s.baseSize * (0.72 + 0.38 * twinkle);
 
-      this.dummyPos.set(drawX, s.y, s.z);
+      this.dummyPos.set(drawX, wrappedY, s.z);
       this.dummyScale.set(size, size, 1);
       this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
       this.ambientMesh.setMatrixAt(i, this.dummyMatrix);
@@ -1342,6 +1721,32 @@ export class AtmosphereVFX {
       const env = Math.sin(Math.min(1, u * 3.5) * Math.PI * 0.5) * (1 - u) * (1 - u);
       ribbon.material.opacity = clamp(env * 1.1, 0, 1);
       this.updateRibbonGeometry(ribbon, 0.34 * (1 - u * 0.65));
+    }
+
+    // 8. Update pooled expanding acoustic rings (Meow, Growl, Bell, Explosions)
+    for (let i = 0; i < MAX_ACOUSTIC_RINGS; i++) {
+      const ring = this.acousticRings[i];
+      if (!ring.active) continue;
+
+      if (ring.delay > 0) {
+        ring.delay -= safeDt;
+        continue;
+      }
+
+      ring.mesh.visible = true;
+      ring.age += safeDt;
+      if (ring.age >= ring.life) {
+        ring.active = false;
+        ring.mesh.visible = false;
+        ring.material.opacity = 0;
+        continue;
+      }
+
+      const u = ring.age / ring.life;
+      const eased = 1 - (1 - u) * (1 - u);
+      const r = 0.25 + eased * ring.maxRadius;
+      ring.mesh.scale.setScalar(r);
+      ring.material.opacity = clamp((1 - u) * (1 - u) * 0.85, 0, 1);
     }
   }
 

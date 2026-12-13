@@ -3,6 +3,8 @@ import type {
   CatId,
   CatRuntime,
   CheckpointDef,
+  CrateRuntime,
+  EnemyWorldState,
   LatchDef,
   LevelData,
   PuzzleWorldState,
@@ -18,10 +20,11 @@ export interface PuzzleEvents {
   latchesActivated: LatchDef[];
   platesToggled: string[];
   hazardsHit: CatId[];
+  abyssFallCats: CatId[];
   victoryTriggered: boolean;
 }
 
-export function createInitialPuzzleState(level: LevelData): PuzzleWorldState {
+export function createPuzzleWorldState(level: LevelData): PuzzleWorldState {
   const ropes = new Map<string, RopeRuntime>();
   for (const ropeDef of level.ropes) {
     ropes.set(ropeDef.id, createRopeRuntime(ropeDef));
@@ -42,7 +45,7 @@ export function createInitialPuzzleState(level: LevelData): PuzzleWorldState {
   }
 
   const activatedCheckpoints = new Set<string>();
-  const firstCheckpointId = level.checkpoints[0]?.id ?? '';
+  const firstCheckpointId = level.checkpoints[0]?.id ?? 'cp-1';
   if (firstCheckpointId) {
     activatedCheckpoints.add(firstCheckpointId);
   }
@@ -60,8 +63,14 @@ export function createInitialPuzzleState(level: LevelData): PuzzleWorldState {
     victory: false,
     elapsedSeconds: 0,
     deaths: 0,
+    destroyedObstacles: new Set<string>(),
+    bossDefeated: false,
+    lastAcousticPulse: null,
   };
 }
+
+/** Backwards-compatible alias for `createPuzzleWorldState` */
+export const createInitialPuzzleState = createPuzzleWorldState;
 
 function isCatOnPressurePlate(
   cat: CatRuntime,
@@ -69,15 +78,44 @@ function isCatOnPressurePlate(
   plateY: number,
   plateW: number,
 ): boolean {
-  if (cat.climbingRopeId !== null || cat.state === 'bashAim') return false;
+  if (
+    cat.state === 'downed' ||
+    cat.state === 'cutscene' ||
+    cat.climbingRopeId !== null ||
+    cat.climbingTreeId !== null ||
+    cat.state === 'bashAim'
+  ) {
+    return false;
+  }
   const catBottom = cat.y - cat.h * 0.5;
   const horizDist = Math.abs(cat.x - plateX);
   const vertDist = Math.abs(catBottom - plateY);
   return horizDist <= plateW * 0.5 + cat.w * 0.32 && vertDist <= 0.62;
 }
 
+function isCrateOnPressurePlate(
+  crate: CrateRuntime,
+  plateX: number,
+  plateY: number,
+  plateW: number,
+): boolean {
+  if (crate.state !== 'grounded') return false;
+  const crateBottom = crate.y - crate.def.h * 0.5;
+  const horizDist = Math.abs(crate.x - plateX);
+  const vertDist = Math.abs(crateBottom - plateY);
+  return horizDist <= plateW * 0.5 + crate.def.w * 0.45 && vertDist <= 0.78;
+}
+
 function isCatOnSeesaw(cat: CatRuntime, seesaw: SeesawRuntime): boolean {
-  if (cat.climbingRopeId !== null || cat.state === 'bashAim') return false;
+  if (
+    cat.state === 'downed' ||
+    cat.state === 'cutscene' ||
+    cat.climbingRopeId !== null ||
+    cat.climbingTreeId !== null ||
+    cat.state === 'bashAim'
+  ) {
+    return false;
+  }
   const surfaceY = getSeesawSurfaceY(seesaw, cat.x, cat.w * 0.3);
   if (surfaceY === null) return false;
   const catBottom = cat.y - cat.h * 0.5;
@@ -85,11 +123,12 @@ function isCatOnSeesaw(cat: CatRuntime, seesaw: SeesawRuntime): boolean {
 }
 
 export function stepPuzzles(
+  dt: number,
+  beatriz: CatRuntime,
+  serena: CatRuntime,
   level: LevelData,
   state: PuzzleWorldState,
-  ember: CatRuntime,
-  lumi: CatRuntime,
-  dt: number,
+  enemyState?: EnemyWorldState,
 ): PuzzleEvents {
   const events: PuzzleEvents = {
     fragmentsCollected: [],
@@ -97,6 +136,7 @@ export function stepPuzzles(
     latchesActivated: [],
     platesToggled: [],
     hazardsHit: [],
+    abyssFallCats: [],
     victoryTriggered: false,
   };
 
@@ -104,6 +144,11 @@ export function stepPuzzles(
 
   if (!state.victory) {
     state.elapsedSeconds += dt;
+  }
+
+  // Sync boss defeat flag from enemyState
+  if (enemyState?.bossDefeated) {
+    state.bossDefeated = true;
   }
 
   // Decrement Spirit Bash target cooldowns
@@ -116,16 +161,37 @@ export function stepPuzzles(
     }
   }
 
-  const cats: [CatRuntime, CatRuntime] = [ember, lumi];
+  const cats: [CatRuntime, CatRuntime] = [beatriz, serena];
 
-  // --- Pressure Plates ---
+  // Clear stale crate-on-plate markers before re-evaluating plates
+  if (enemyState) {
+    for (const crate of enemyState.crates.values()) {
+      crate.restingOnPlateId = null;
+    }
+  }
+
+  // --- Pressure Plates (Live Cats OR Grounded Drop Crates) ---
   for (const plate of level.plates) {
     const latched =
       plate.latchId !== undefined && state.latchesActivated.has(plate.latchId);
+
+    let cratePressing = false;
+    if (enemyState) {
+      for (const crate of enemyState.crates.values()) {
+        if (isCrateOnPressurePlate(crate, plate.x, plate.y, plate.w)) {
+          cratePressing = true;
+          if (!latched) {
+            crate.restingOnPlateId = plate.id;
+          }
+        }
+      }
+    }
+
     const pressedNow =
       latched ||
-      isCatOnPressurePlate(ember, plate.x, plate.y, plate.w) ||
-      isCatOnPressurePlate(lumi, plate.x, plate.y, plate.w);
+      cratePressing ||
+      isCatOnPressurePlate(beatriz, plate.x, plate.y, plate.w) ||
+      isCatOnPressurePlate(serena, plate.x, plate.y, plate.w);
 
     const wasPressed = state.platesPressed.get(plate.id) === true;
     if (pressedNow !== wasPressed) {
@@ -135,8 +201,6 @@ export function stepPuzzles(
   }
 
   // --- Seesaw Torque Physics ---
-  // Sign convention matches Physics.ts & Three.js Z-rotation:
-  // +angle lifts right end (+X); weight at +dx creates clockwise (-torque).
   for (const seesaw of state.seesaws.values()) {
     const { def } = seesaw;
     let torque = 0;
@@ -151,7 +215,6 @@ export function stepPuzzles(
       }
     }
 
-    // Gentle restoring spring + smooth viscous damping
     const restoringK = someoneOnSeesaw ? 0.45 : 1.35;
     torque -= seesaw.angle * restoringK;
     torque -= seesaw.angularVel * 2.85;
@@ -175,20 +238,20 @@ export function stepPuzzles(
     }
 
     let holderPos: { x: number; y: number } | null = null;
-    if (rope.heldByCat === 'ember') {
-      holderPos = { x: ember.x, y: ember.y };
-    } else if (rope.heldByCat === 'lumi') {
-      holderPos = { x: lumi.x, y: lumi.y };
+    if (rope.heldByCat === 'beatriz') {
+      holderPos = { x: beatriz.x, y: beatriz.y };
+    } else if (rope.heldByCat === 'serena') {
+      holderPos = { x: serena.x, y: serena.y };
     }
 
     let climberT: number | null = null;
     let climberSwingInput = 0;
-    if (rope.climbedByCat === 'ember') {
-      climberT = ember.ropeClimbT;
-      climberSwingInput = ember.ropeSwingVel;
-    } else if (rope.climbedByCat === 'lumi') {
-      climberT = lumi.ropeClimbT;
-      climberSwingInput = lumi.ropeSwingVel;
+    if (rope.climbedByCat === 'beatriz') {
+      climberT = beatriz.ropeClimbT;
+      climberSwingInput = beatriz.ropeSwingVel;
+    } else if (rope.climbedByCat === 'serena') {
+      climberT = serena.ropeClimbT;
+      climberSwingInput = serena.ropeSwingVel;
     }
 
     stepRope(rope, dt, holderPos, climberT, climberSwingInput);
@@ -201,6 +264,7 @@ export function stepPuzzles(
 
     let collected = false;
     for (const cat of cats) {
+      if (cat.state === 'downed') continue;
       const dx = cat.x - frag.x;
       const dy = cat.y - frag.y;
       if (dx * dx + dy * dy <= fragRadiusSq) {
@@ -215,11 +279,12 @@ export function stepPuzzles(
     }
   }
 
-  // --- Spirit Well Checkpoints (radius 2.0) ---
+  // --- Spirit Well Checkpoints (radius 2.0, restores vitality) ---
   const cpRadiusSq = 2.0 * 2.0;
   for (const cp of level.checkpoints) {
     let touched = false;
     for (const cat of cats) {
+      if (cat.state === 'downed') continue;
       const dx = cat.x - cp.x;
       const dy = cat.y - cp.y;
       if (dx * dx + dy * dy <= cpRadiusSq) {
@@ -229,19 +294,41 @@ export function stepPuzzles(
     }
 
     if (touched) {
-      if (!state.activatedCheckpoints.has(cp.id)) {
+      const isNew = !state.activatedCheckpoints.has(cp.id);
+      if (isNew) {
         state.activatedCheckpoints.add(cp.id);
         events.checkpointsActivated.push(cp);
       }
       state.currentCheckpointId = cp.id;
+
+      // Spirit wells gently restore vitality to 3/3 HP (and revive downed sister on new checkpoint)
+      for (const cat of cats) {
+        if (cat.state === 'downed') {
+          if (isNew) {
+            cat.hp = cat.maxHp;
+            cat.bleedoutTimer = 0;
+            cat.reviveProgress = 0;
+            cat.state = 'idle';
+            cat.invulnTimer = Math.max(cat.invulnTimer, 1.5);
+          }
+        } else if (cat.hp < cat.maxHp) {
+          cat.hp = cat.maxHp;
+        }
+      }
     }
   }
 
-  // --- Hazards (Thorns, Harmful Water, Pitfall) ---
+  // --- Static Hazards (Thorns, Harmful Water, Pitfall) ---
+  // Note: Damage/downed transitions are applied by CoopManager via hazardsHit & abyssFallCats
   for (const cat of cats) {
-    if (cat.invulnTimer > 0) continue;
+    if (
+      cat.invulnTimer > 0 ||
+      cat.state === 'downed' ||
+      cat.state === 'cutscene'
+    ) {
+      continue;
+    }
 
-    // Slightly forgiving hurtbox inside visual fur silhouette
     const hurtbox: AABB = {
       x: cat.x,
       y: cat.y,
@@ -249,40 +336,59 @@ export function stepPuzzles(
       h: cat.h * 0.72,
     };
 
-    let hit = cat.y < level.worldBounds.minY;
+    const fellInAbyss = cat.y < level.worldBounds.minY;
+    let hitHazard = false;
 
-    if (!hit) {
+    if (!fellInAbyss) {
       for (const hazard of level.hazards) {
         if (aabbOverlap(hurtbox, hazard)) {
-          hit = true;
+          hitHazard = true;
           break;
         }
       }
     }
 
-    if (!hit) {
+    if (!fellInAbyss && !hitHazard) {
       for (const pool of level.waterPools) {
         if (!pool.harmful) continue;
         if (aabbOverlap(hurtbox, pool)) {
-          hit = true;
+          hitHazard = true;
           break;
         }
       }
     }
 
-    if (hit) {
+    if (fellInAbyss) {
+      events.abyssFallCats.push(cat.id);
       events.hazardsHit.push(cat.id);
-      state.deaths += 1;
+    } else if (hitHazard) {
+      events.hazardsHit.push(cat.id);
     }
   }
 
-  // --- Final Sanctuary (Both Kittens Together) ---
-  const { sanctuary } = level;
-  const emberDist = Math.hypot(ember.x - sanctuary.x, ember.y - sanctuary.padY);
-  const lumiDist = Math.hypot(lumi.x - sanctuary.x, lumi.y - sanctuary.padY);
+  // --- Final Sanctuary (Both Live Sisters Together; Boss Defeated if Present) ---
+  const hasBoss = level.enemies.some((e) => e.kind === 'boss');
+  const bossReady = !hasBoss || state.bossDefeated;
+  const bothAlive =
+    beatriz.state !== 'downed' &&
+    serena.state !== 'downed' &&
+    beatriz.state !== 'cutscene' &&
+    serena.state !== 'cutscene';
 
-  if (emberDist <= sanctuary.radius && lumiDist <= sanctuary.radius) {
-    state.sanctuaryProgress = Math.min(1, state.sanctuaryProgress + dt / 2.2);
+  const { sanctuary } = level;
+  const beatrizNearPad =
+    Math.hypot(beatriz.x - sanctuary.beatrizPadX, beatriz.y - sanctuary.padY) <=
+      sanctuary.radius ||
+    Math.hypot(beatriz.x - sanctuary.x, beatriz.y - sanctuary.padY) <=
+      sanctuary.radius;
+  const serenaNearPad =
+    Math.hypot(serena.x - sanctuary.serenaPadX, serena.y - sanctuary.padY) <=
+      sanctuary.radius ||
+    Math.hypot(serena.x - sanctuary.x, serena.y - sanctuary.padY) <=
+      sanctuary.radius;
+
+  if (bossReady && bothAlive && beatrizNearPad && serenaNearPad) {
+    state.sanctuaryProgress = Math.min(1, state.sanctuaryProgress + dt / 2.0);
     if (state.sanctuaryProgress >= 1 && !state.victory) {
       state.victory = true;
       events.victoryTriggered = true;

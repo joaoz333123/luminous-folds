@@ -1,6 +1,7 @@
 import type {
   AABB,
   CatRuntime,
+  EnemyWorldState,
   InputState,
   LevelData,
   PlatformDef,
@@ -26,6 +27,11 @@ export const PHYSICS = {
   wallJumpLock: 0.14,
   boostJumpSpeed: 18.6,
   bashLaunchSpeed: 19.5,
+  bombBashSpeed: 16.5,
+  treeClimbSpeed: 5.8,
+  treeJumpX: 8.5,
+  treeJumpY: 13.8,
+  crateGravity: 34,
   maxFallSpeed: 23,
   catWidth: 0.86,
   catHeight: 0.78,
@@ -44,6 +50,10 @@ function isPlatformTriggered(
   puzzleState: PuzzleWorldState,
 ): boolean {
   const triggerId = platform.linkedTriggerId;
+
+  if (triggerId === 'boss-defeated') {
+    return puzzleState.bossDefeated;
+  }
 
   if (triggerId) {
     if (puzzleState.platesPressed.get(triggerId) === true) return true;
@@ -74,6 +84,36 @@ function isPlatformTriggered(
   return false;
 }
 
+function isBridgePermanent(
+  platform: PlatformDef,
+  level: LevelData,
+  puzzleState: PuzzleWorldState,
+): boolean {
+  if (platform.triggerBehavior !== 'bridge') return true;
+  const triggerId = platform.linkedTriggerId;
+  if (triggerId && puzzleState.latchesActivated.has(triggerId)) return true;
+  for (const plate of level.plates) {
+    if (
+      (plate.targetId === platform.id ||
+        (triggerId !== undefined && plate.id === triggerId)) &&
+      plate.latchId &&
+      puzzleState.latchesActivated.has(plate.latchId)
+    ) {
+      return true;
+    }
+  }
+  for (const latch of level.latches) {
+    if (
+      (latch.targetId === platform.id ||
+        (triggerId !== undefined && latch.id === triggerId)) &&
+      puzzleState.latchesActivated.has(latch.id)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function getActiveSolidPlatforms(
   level: LevelData,
   puzzleState: PuzzleWorldState,
@@ -94,7 +134,118 @@ export function getActiveSolidPlatforms(
     }
   }
 
+  // Climbable tree branches act as forgiving one-way wooden ledges (top surface = branch.y)
+  for (const tree of level.trees) {
+    for (let i = 0; i < tree.branches.length; i++) {
+      const branch = tree.branches[i];
+      const h = 0.34;
+      active.push({
+        id: `${tree.id}-branch-${i}`,
+        x: tree.x + branch.offsetX,
+        y: branch.y - h * 0.5,
+        w: branch.w,
+        h,
+        depth: 2.2,
+        style: 'wood',
+        oneWay: true,
+        climbableWall: false,
+        glowColor: tree.glowColor,
+      });
+    }
+  }
+
+  // Intact destructible barriers (cracked walls & armored webs) remain solid until destroyed
+  for (const d of level.destructibles) {
+    if (puzzleState.destroyedObstacles.has(d.id)) continue;
+    active.push({
+      id: d.id,
+      x: d.x,
+      y: d.y,
+      w: d.w,
+      h: d.h,
+      depth: d.depth ?? 3.0,
+      style: d.kind === 'crackedWall' ? 'wall' : 'gate',
+      oneWay: false,
+      climbableWall: false,
+      glowColor: d.color,
+    });
+  }
+
   return active;
+}
+
+/**
+ * Updates `cat.lastSafePos` deterministically whenever the cat is solidly grounded
+ * at least 0.45u away from platform edges and clear of hazards, thorns, and harmful water.
+ */
+export function updateLastSafePos(
+  cat: CatRuntime,
+  solids: PlatformDef[],
+  level: LevelData,
+  puzzleState?: PuzzleWorldState,
+  enemyState?: EnemyWorldState,
+): void {
+  if (
+    !cat.grounded ||
+    cat.state === 'downed' ||
+    cat.state === 'cutscene' ||
+    cat.state === 'climbTree' ||
+    cat.climbingRopeId !== null
+  ) {
+    return;
+  }
+
+  const catBottom = cat.y - cat.h * 0.5;
+  const edgeMargin = 0.45;
+  let onSafeSupport = false;
+
+  for (const p of solids) {
+    const pTop = p.y + p.h * 0.5;
+    if (Math.abs(catBottom - pTop) > 0.16) continue;
+    if (p.w < edgeMargin * 2 + 0.15) continue;
+
+    const minSafeX = p.x - p.w * 0.5 + edgeMargin;
+    const maxSafeX = p.x + p.w * 0.5 - edgeMargin;
+    if (cat.x < minSafeX || cat.x > maxSafeX) continue;
+
+    if (
+      puzzleState &&
+      p.triggerBehavior === 'bridge' &&
+      !isBridgePermanent(p, level, puzzleState)
+    ) {
+      continue;
+    }
+
+    onSafeSupport = true;
+    break;
+  }
+
+  if (!onSafeSupport) return;
+
+  const safeProbe: AABB = {
+    x: cat.x,
+    y: cat.y,
+    w: cat.w + 0.5,
+    h: cat.h + 0.35,
+  };
+
+  for (const hz of level.hazards) {
+    if (aabbOverlap(safeProbe, hz)) return;
+  }
+  for (const pool of level.waterPools) {
+    if (pool.harmful && aabbOverlap(safeProbe, pool)) return;
+  }
+  for (const thorn of level.retractableThorns) {
+    if (aabbOverlap(safeProbe, thorn)) return;
+  }
+  if (enemyState) {
+    for (const thornRt of enemyState.thorns.values()) {
+      if (aabbOverlap(safeProbe, thornRt.def)) return;
+    }
+  }
+
+  cat.lastSafePos.x = cat.x;
+  cat.lastSafePos.y = cat.y;
 }
 
 /**
@@ -141,6 +292,9 @@ export function stepCatPhysics(
   seesaws: Map<string, SeesawRuntime>,
   bounds: LevelData['worldBounds'],
   dt: number,
+  level?: LevelData,
+  puzzleState?: PuzzleWorldState,
+  enemyState?: EnemyWorldState,
 ): {
   landed: boolean;
   jumped: boolean;
@@ -155,6 +309,18 @@ export function stepCatPhysics(
   let landImpact = 0;
 
   if (dt <= 0) {
+    return { landed, jumped, wallJumped, ledgeVaulted, landImpact };
+  }
+
+  // Tree-climbing and cutscene states are driven externally by CoopManager / StoryDirector
+  if (cat.state === 'climbTree' || cat.state === 'cutscene') {
+    cat.animTime += dt;
+    if (cat.state !== 'cutscene' && cat.invulnTimer > 0) {
+      cat.invulnTimer = Math.max(0, cat.invulnTimer - dt);
+    }
+    const squashDecay = 1 - Math.exp(-14 * dt);
+    cat.scaleX += (1 - cat.scaleX) * squashDecay;
+    cat.scaleY += (1 - cat.scaleY) * squashDecay;
     return { landed, jumped, wallJumped, ledgeVaulted, landImpact };
   }
 
@@ -186,7 +352,10 @@ export function stepCatPhysics(
   cat.scaleY += (1 - cat.scaleY) * squashDecay;
 
   const lockedPose =
-    cat.state === 'crouchBoost' || cat.state === 'victory';
+    cat.state === 'crouchBoost' ||
+    cat.state === 'victory' ||
+    cat.state === 'downed' ||
+    cat.state === 'lickRevive';
   const canDrive = isControlled && !lockedPose;
 
   // --- Horizontal movement ---
@@ -220,7 +389,6 @@ export function stepCatPhysics(
             Math.abs(cat.vx) > PHYSICS.maxRunSpeed &&
             Math.sign(cat.vx) === moveDir;
           if (preservingBoost) {
-            // Preserve Spirit Bash / swing / wall-jump momentum cleanly in air
             cat.vx = approach(cat.vx, moveDir * PHYSICS.maxRunSpeed, 9 * dt);
           } else {
             cat.vx = approach(
@@ -325,7 +493,7 @@ export function stepCatPhysics(
     const catBottom = cat.y - cat.h * 0.5;
     const lip = pTop - catBottom;
 
-    // Automatic forgiving Ori-style ledge vault over a <= 0.35u top corner lip
+    // Automatic forgiving Ori-style ledge vault over a <= 0.36u top corner lip
     if (lip > 0 && lip <= 0.36 && cat.vy >= -5.5 && !lockedPose) {
       const vaultY = pTop + cat.h * 0.5 + 0.004;
       const clearCheck: AABB = {
@@ -408,7 +576,6 @@ export function stepCatPhysics(
   cat.grounded = false;
 
   for (const p of solids) {
-    // Use snug center-of-mass paw footprint when landing/standing so kittens never perch in mid-air off ledges
     const supportW = cat.vy <= 0 ? cat.w * 0.24 : cat.w;
     const horizOverlap =
       Math.abs(cat.x - p.x) < (supportW + p.w) * 0.5 - 0.002;
@@ -439,7 +606,6 @@ export function stepCatPhysics(
         cat.vy = 0;
         cat.grounded = true;
       } else if (cat.vy > 0) {
-        // Ori/Celeste ceiling corner nudge: slip smoothly around <= 0.22u overhangs
         const pLeft = p.x - p.w * 0.5;
         const pRight = p.x + p.w * 0.5;
         const overlapLeft = cat.x + cat.w * 0.5 - pLeft;
@@ -501,7 +667,6 @@ export function stepCatPhysics(
     cat.y = maxCatY;
     if (cat.vy > 0) cat.vy = 0;
   }
-  // Allow falling past bounds.minY slightly so Puzzles triggers pitfall respawn cleanly
   if (cat.y < bounds.minY - 4) {
     cat.y = bounds.minY - 4;
     cat.vy = 0;
@@ -525,6 +690,9 @@ export function stepCatPhysics(
     cat.wallJumpLockTimer = 0;
     if (!lockedPose) {
       cat.state = Math.abs(cat.vx) > 0.35 ? 'run' : 'idle';
+    }
+    if (level) {
+      updateLastSafePos(cat, solids, level, puzzleState, enemyState);
     }
   } else if (!lockedPose && cat.state !== 'bashLaunch') {
     if (cat.onWall !== 0 && cat.vy <= -0.3) {

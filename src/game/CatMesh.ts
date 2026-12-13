@@ -1,5 +1,26 @@
 import * as THREE from 'three/webgpu';
-import type { CatId, CatRuntime } from '../types';
+import {
+  PI,
+  PI2,
+  atan,
+  clamp,
+  color,
+  float,
+  max,
+  mix,
+  smoothstep,
+  step,
+  uniform,
+  uv,
+  vec2,
+} from 'three/tsl';
+import type { ActionAnim, CatId, CatRuntime } from '../types';
+
+const BLEEDOUT_MAX_SEC = 9.0;
+const BLEEDOUT_URGENT_SEC = 3.0;
+const MEOW_VFX_DURATION = 0.55;
+const GROWL_VFX_DURATION = 0.42;
+const ATTACK_VFX_DURATION = 0.22;
 
 function makeCanvas(w: number, h: number): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
@@ -29,8 +50,8 @@ function createFurBodyTexture(id: CatId): THREE.CanvasTexture | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  if (id === 'ember') {
-    // Rich copper-orange tabby coat with lighter cream belly
+  if (id === 'beatriz') {
+    // Beatriz: Rich Red Tabby Scottish Fold coat with lighter cream belly
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
     grad.addColorStop(0, '#c8551d');
     grad.addColorStop(0.28, '#df6928');
@@ -49,7 +70,8 @@ function createFurBodyTexture(id: CatId): THREE.CanvasTexture | null {
     for (let idx = 0; idx < stripePositions.length; idx++) {
       const sx = stripePositions[idx];
       const w = idx % 2 === 0 ? 11 : 8;
-      ctx.strokeStyle = idx % 2 === 0 ? 'rgba(122, 40, 13, 0.78)' : 'rgba(154, 56, 18, 0.65)';
+      ctx.strokeStyle =
+        idx % 2 === 0 ? 'rgba(122, 40, 13, 0.78)' : 'rgba(154, 56, 18, 0.65)';
       ctx.lineWidth = w;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -85,7 +107,7 @@ function createFurBodyTexture(id: CatId): THREE.CanvasTexture | null {
       ctx.stroke();
     }
   } else {
-    // Lumi: velvety pale lavender-lilac with pearlescent shading
+    // Serena: Velvety silver-lilac Scottish Fold coat with pearlescent shading
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
     grad.addColorStop(0, '#a698be');
     grad.addColorStop(0.25, '#bcb0cf');
@@ -102,7 +124,7 @@ function createFurBodyTexture(id: CatId): THREE.CanvasTexture | null {
     ctx.fillStyle = sheen;
     ctx.fillRect(0, 0, 256, 200);
 
-    // Very soft dove-lilac plush shading ripples (not heavy stripes!)
+    // Very soft dove-lilac plush shading ripples
     for (let i = 0; i < 6; i++) {
       const y = 30 + i * 26;
       ctx.strokeStyle = 'rgba(145, 130, 174, 0.16)';
@@ -136,10 +158,10 @@ function createFurHeadTexture(id: CatId): THREE.CanvasTexture | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // On Three.js SphereGeometry, +Z (face front) is centered at u = 0.25 -> x = 64!
+  // On Three.js SphereGeometry, +Z (face front) is centered at u = 0.25 -> x = 64
   const faceX = 64;
 
-  if (id === 'ember') {
+  if (id === 'beatriz') {
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
     grad.addColorStop(0, '#c7541c');
     grad.addColorStop(0.45, '#df6928');
@@ -156,7 +178,7 @@ function createFurHeadTexture(id: CatId): THREE.CanvasTexture | null {
     ctx.fillStyle = muzzle;
     ctx.fillRect(0, 108, 160, 128);
 
-    // Classic Red Tabby "M" marking right on the forehead (u=0.25, y=68..104)
+    // Classic Red Tabby "M" marking right on the forehead
     ctx.strokeStyle = '#6f240c';
     ctx.lineWidth = 5.2;
     ctx.lineCap = 'round';
@@ -201,7 +223,7 @@ function createFurHeadTexture(id: CatId): THREE.CanvasTexture | null {
       ctx.stroke();
     }
   } else {
-    // Lumi velvety lilac head with soft pearlescent brow & blush cheeks
+    // Serena: velvety lilac head with soft pearlescent brow & blush cheeks
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
     grad.addColorStop(0, '#a89ac0');
     grad.addColorStop(0.45, '#bcb0cf');
@@ -250,7 +272,7 @@ function createTailTexture(id: CatId): THREE.CanvasTexture | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  if (id === 'ember') {
+  if (id === 'beatriz') {
     ctx.fillStyle = '#df6928';
     ctx.fillRect(0, 0, 128, 128);
     // Ringed tabby bands
@@ -296,15 +318,15 @@ function createEyeTexture(id: CatId): THREE.CanvasTexture | null {
   ctx.scale(1.6, 1.0);
 
   const irisGrad = ctx.createRadialGradient(0, 4, 5, 0, 0, 36);
-  if (id === 'ember') {
+  if (id === 'beatriz') {
     irisGrad.addColorStop(0, '#fff4b8');
     irisGrad.addColorStop(0.45, '#ffbe4d');
     irisGrad.addColorStop(0.82, '#e27b1e');
     irisGrad.addColorStop(1, '#481a06');
   } else {
     irisGrad.addColorStop(0, '#e3f4ff');
-    irisGrad.addColorStop(0.42, '#92c8ff');
-    irisGrad.addColorStop(0.78, '#9580e8');
+    irisGrad.addColorStop(0.42, '#9ec5ff');
+    irisGrad.addColorStop(0.78, '#8d7ae6');
     irisGrad.addColorStop(1, '#261d4a');
   }
   ctx.fillStyle = irisGrad;
@@ -318,8 +340,9 @@ function createEyeTexture(id: CatId): THREE.CanvasTexture | null {
   ctx.ellipse(0, 1, 15, 20, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Lower luminous crescent reflection inside iris (classic Ori / anime eye depth)
-  ctx.fillStyle = id === 'ember' ? 'rgba(255, 240, 175, 0.52)' : 'rgba(195, 232, 255, 0.56)';
+  // Lower luminous crescent reflection inside iris
+  ctx.fillStyle =
+    id === 'beatriz' ? 'rgba(255, 240, 175, 0.52)' : 'rgba(195, 232, 255, 0.56)';
   ctx.beginPath();
   ctx.ellipse(0, 18, 17, 7, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -361,6 +384,96 @@ function createRadialGlowTexture(
   return finalizeTexture(canvas, true);
 }
 
+/**
+ * Single-draw-call jagged starburst ring BufferGeometry for Growl / Snarl pulse.
+ */
+function createJaggedPulseGeometry(
+  innerRadius: number,
+  outerRadius: number,
+  teeth = 12,
+): THREE.BufferGeometry {
+  const segments = teeth * 2;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const angle = t * Math.PI * 2;
+    const isPeak = i % 2 === 1;
+    const rIn = innerRadius * (isPeak ? 1.06 : 0.92);
+    const rOut = isPeak ? outerRadius : innerRadius + (outerRadius - innerRadius) * 0.28;
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+
+    positions.push(c * rIn, s * rIn, 0);
+    uvs.push(t, 0);
+
+    positions.push(c * rOut, s * rOut, 0);
+    uvs.push(t, 1);
+
+    if (i < segments) {
+      const base = i * 2;
+      indices.push(base, base + 1, base + 2);
+      indices.push(base + 1, base + 3, base + 2);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Tapered crescent ribbon BufferGeometry for luminous 3-claw slash VFX.
+ * uv.x runs 0 -> 1 along the sweep arc; uv.y runs 0 -> 1 across ribbon width.
+ */
+function createClawCrescentGeometry(
+  radius: number,
+  maxWidth: number,
+  arcAngle: number,
+  segments = 20,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const startAngle = -arcAngle * 0.5;
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const angle = startAngle + t * arcAngle;
+    // Taper to razor points at both ends, fullest at mid-slash
+    const taper = Math.sin(t * Math.PI);
+    const halfW = maxWidth * 0.5 * Math.pow(taper, 0.72);
+    const rInner = radius - halfW;
+    const rOuter = radius + halfW;
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+
+    positions.push(c * rInner, s * rInner, 0);
+    uvs.push(t, 0);
+
+    positions.push(c * rOuter, s * rOuter, 0);
+    uvs.push(t, 1);
+
+    if (i < segments) {
+      const base = i * 2;
+      indices.push(base, base + 1, base + 2);
+      indices.push(base + 1, base + 3, base + 2);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class CatMesh {
   public readonly root: THREE.Group;
 
@@ -368,6 +481,7 @@ export class CatMesh {
   private readonly pivotGroup: THREE.Group;
   private readonly facingGroup: THREE.Group;
   private readonly bodyGroup: THREE.Group;
+  private readonly torsoMesh: THREE.Mesh;
   private readonly headGroup: THREE.Group;
 
   private readonly earLeft: THREE.Group;
@@ -375,16 +489,25 @@ export class CatMesh {
   private readonly eyeLeft: THREE.Mesh;
   private readonly eyeRight: THREE.Mesh;
 
+  // Expressive mouth, tongue & kitten fangs on muzzle
+  private readonly mouthGroup: THREE.Group;
+  private readonly mouthCavity: THREE.Mesh;
+  private readonly tongueMesh: THREE.Mesh;
+  private readonly fangLeft: THREE.Mesh;
+  private readonly fangRight: THREE.Mesh;
+
   private readonly legFL: THREE.Group;
   private readonly legFR: THREE.Group;
   private readonly legBL: THREE.Group;
   private readonly legBR: THREE.Group;
 
   private readonly tailSegments: THREE.Group[] = [];
+  private readonly tailSegmentMeshes: THREE.Mesh[] = [];
   private tailPitch = 0.25;
   private tailPitchVel = 0;
   private tailYaw = 0;
   private tailYawVel = 0;
+  private tailBristle = 1.0;
 
   private readonly wispGroup: THREE.Group;
   private readonly wispMoteA: THREE.Mesh;
@@ -400,20 +523,54 @@ export class CatMesh {
   private readonly bashAimGroup: THREE.Group;
   private readonly bashArrowPivot: THREE.Group;
 
+  // --- Pooled Action & Status VFX (0 allocations per frame!) ---
+  private readonly meowRingGroup: THREE.Group;
+  private readonly meowRings: THREE.Mesh[] = [];
+  private readonly meowRingMats: THREE.MeshBasicNodeMaterial[] = [];
+
+  private readonly growlPulseMesh: THREE.Mesh;
+  private readonly growlPulseMat: THREE.MeshBasicNodeMaterial;
+
+  private readonly attackClawGroup: THREE.Group;
+  private readonly attackClawMeshes: THREE.Mesh[] = [];
+  private readonly uAttackProgress = uniform(0.0);
+  private readonly uAttackOpacity = uniform(0.0);
+
+  // World-space TSL Radial Downed Bleedout / Revive Ring (uses atan(y, x), NEVER atan2!)
+  private readonly downedRingMesh: THREE.Mesh;
+  private readonly uBleedoutRatio = uniform(1.0);
+  private readonly uReviveRatio = uniform(0.0);
+  private readonly uDownedUrgency = uniform(0.0);
+  private readonly uDownedPulse = uniform(1.0);
+
+  // Subtle distress wave ring when downed
+  private readonly distressRingMesh: THREE.Mesh;
+  private readonly distressRingMat: THREE.MeshBasicNodeMaterial;
+
   private currentYaw = 1.18;
+  private currentZOffset = 0;
   private blinkTimer = 2.6;
   private wispScale = 0;
+
+  // Local action VFX phase trackers (resilient to any Gameplay actionAnimTimer duration)
+  private lastActionAnim: ActionAnim = 'none';
+  private lastActionTimer = 0;
+  private meowVfxTimer = 0;
+  private growlVfxTimer = 0;
+  private attackVfxTimer = 0;
+  private attackFacing: 1 | -1 = 1;
+  private unisonMeowAccum = 0;
 
   private readonly disposables: { dispose: () => void }[] = [];
 
   constructor(id: CatId) {
     this.id = id;
-    const isEmber = id === 'ember';
+    const isBeatriz = id === 'beatriz';
 
     this.root = new THREE.Group();
     this.root.name = `cat_${id}`;
 
-    // Pivot anchored at bottom of physics AABB (y = -0.39) so paws stick to ground on squash/stretch!
+    // Pivot anchored at bottom of physics AABB (y = -0.39) so paws stick to ground on squash/stretch
     this.pivotGroup = new THREE.Group();
     this.pivotGroup.position.set(0, -0.39, 0);
     this.root.add(this.pivotGroup);
@@ -428,34 +585,34 @@ export class CatMesh {
     const tailTex = createTailTexture(id);
     const eyeTex = createEyeTexture(id);
     const haloTex = createRadialGlowTexture(
-      isEmber ? 'rgba(255, 224, 150, 0.95)' : 'rgba(210, 232, 255, 0.95)',
-      isEmber ? 'rgba(255, 162, 62, 0.42)' : 'rgba(155, 165, 255, 0.42)',
-      isEmber ? 'rgba(255, 120, 30, 0)' : 'rgba(110, 140, 255, 0)',
+      isBeatriz ? 'rgba(255, 224, 150, 0.95)' : 'rgba(210, 232, 255, 0.95)',
+      isBeatriz ? 'rgba(255, 162, 62, 0.42)' : 'rgba(155, 165, 255, 0.42)',
+      isBeatriz ? 'rgba(255, 120, 30, 0)' : 'rgba(110, 140, 255, 0)',
     );
     const wispHaloTex = createRadialGlowTexture(
       '#ffffff',
-      isEmber ? 'rgba(255, 200, 90, 0.65)' : 'rgba(150, 212, 255, 0.68)',
+      isBeatriz ? 'rgba(255, 196, 86, 0.65)' : 'rgba(158, 197, 255, 0.68)',
       'rgba(255, 255, 255, 0)',
     );
     for (const tex of [bodyTex, headTex, tailTex, eyeTex, haloTex, wispHaloTex]) {
       if (tex) this.disposables.push(tex);
     }
 
-    const baseColor = isEmber ? 0xffffff : 0xffffff;
-    const fallbackFurColor = isEmber ? 0xdf6928 : 0xbcb0cf;
-    const accentCreamColor = isEmber ? 0xfbe8cf : 0xece7f7;
-    const pawColor = isEmber ? 0xfbe5c8 : 0xe4def2;
-    const noseColor = isEmber ? 0xd9735d : 0xe8a4b8;
-    const innerEarColor = isEmber ? 0xe7a28b : 0xdfbccd;
-    const spiritColor = isEmber ? 0xffbe4d : 0x92c8ff;
-    const spiritSecondary = isEmber ? 0xff9b35 : 0xb79cff;
+    const baseColor = 0xffffff;
+    const fallbackFurColor = isBeatriz ? 0xdf6928 : 0xbcb0cf;
+    const accentCreamColor = isBeatriz ? 0xfbe8cf : 0xece7f7;
+    const pawColor = isBeatriz ? 0xfbe5c8 : 0xe4def2;
+    const noseColor = isBeatriz ? 0xd9735d : 0xe8a4b8;
+    const innerEarColor = isBeatriz ? 0xe7a28b : 0xdfbccd;
+    const spiritColor = isBeatriz ? 0xffb347 : 0x9ec5ff;
+    const spiritSecondary = isBeatriz ? 0xff8b35 : 0xb79cff;
 
     const furBodyMat = new THREE.MeshStandardNodeMaterial({
       color: bodyTex ? baseColor : fallbackFurColor,
       map: bodyTex ?? undefined,
       roughness: 0.86,
       metalness: 0.02,
-      emissive: isEmber ? 0x3b1504 : 0x1e1934,
+      emissive: isBeatriz ? 0x3b1504 : 0x1e1934,
       emissiveIntensity: 0.22,
     });
 
@@ -464,15 +621,15 @@ export class CatMesh {
       map: headTex ?? undefined,
       roughness: 0.84,
       metalness: 0.02,
-      emissive: isEmber ? 0x3b1504 : 0x1e1934,
+      emissive: isBeatriz ? 0x3b1504 : 0x1e1934,
       emissiveIntensity: 0.22,
     });
 
     const furEarMat = new THREE.MeshStandardNodeMaterial({
-      color: isEmber ? 0xcf5920 : 0xb3a6c8,
+      color: isBeatriz ? 0xcf5920 : 0xb3a6c8,
       roughness: 0.88,
       metalness: 0.02,
-      emissive: isEmber ? 0x2f1003 : 0x19152b,
+      emissive: isBeatriz ? 0x2f1003 : 0x19152b,
       emissiveIntensity: 0.18,
     });
 
@@ -487,7 +644,7 @@ export class CatMesh {
       map: tailTex ?? undefined,
       roughness: 0.88,
       metalness: 0.02,
-      emissive: isEmber ? 0x341204 : 0x1c1830,
+      emissive: isBeatriz ? 0x341204 : 0x1c1830,
       emissiveIntensity: 0.22,
     });
 
@@ -495,7 +652,7 @@ export class CatMesh {
       color: accentCreamColor,
       roughness: 0.86,
       metalness: 0.0,
-      emissive: isEmber ? 0x2e1a0c : 0x1d1c2e,
+      emissive: isBeatriz ? 0x2e1a0c : 0x1d1c2e,
       emissiveIntensity: 0.18,
     });
 
@@ -511,6 +668,28 @@ export class CatMesh {
       metalness: 0.05,
     });
 
+    const mouthCavityMat = new THREE.MeshStandardNodeMaterial({
+      color: 0x4a1624,
+      roughness: 0.7,
+      metalness: 0.0,
+    });
+
+    const tongueMat = new THREE.MeshStandardNodeMaterial({
+      color: 0xf48da6,
+      roughness: 0.45,
+      metalness: 0.0,
+      emissive: 0x521828,
+      emissiveIntensity: 0.16,
+    });
+
+    const fangMat = new THREE.MeshStandardNodeMaterial({
+      color: 0xfffaf2,
+      roughness: 0.22,
+      metalness: 0.05,
+      emissive: 0xffe4c4,
+      emissiveIntensity: 0.35,
+    });
+
     const eyeMat = new THREE.MeshStandardNodeMaterial({
       color: 0xffffff,
       map: eyeTex ?? undefined,
@@ -521,7 +700,7 @@ export class CatMesh {
     });
 
     const whiskerMat = new THREE.MeshBasicNodeMaterial({
-      color: isEmber ? 0xfff3de : 0xf4f0ff,
+      color: isBeatriz ? 0xfff3de : 0xf4f0ff,
       transparent: true,
       opacity: 0.72,
     });
@@ -551,6 +730,9 @@ export class CatMesh {
       creamMat,
       pawMat,
       noseMat,
+      mouthCavityMat,
+      tongueMat,
+      fangMat,
       eyeMat,
       whiskerMat,
       this.collarMat,
@@ -565,11 +747,11 @@ export class CatMesh {
     // Plump cozy kitten torso
     const torsoGeo = new THREE.SphereGeometry(0.21, 22, 18);
     this.disposables.push(torsoGeo);
-    const torsoMesh = new THREE.Mesh(torsoGeo, furBodyMat);
-    torsoMesh.scale.set(0.98, 0.92, 1.36);
-    torsoMesh.castShadow = true;
-    torsoMesh.receiveShadow = true;
-    this.bodyGroup.add(torsoMesh);
+    this.torsoMesh = new THREE.Mesh(torsoGeo, furBodyMat);
+    this.torsoMesh.scale.set(0.98, 0.92, 1.36);
+    this.torsoMesh.castShadow = true;
+    this.torsoMesh.receiveShadow = true;
+    this.bodyGroup.add(this.torsoMesh);
 
     // Fluffy chest tuft
     const tuftGeo = new THREE.SphereGeometry(0.135, 16, 14);
@@ -595,7 +777,7 @@ export class CatMesh {
     gemMesh.scale.set(0.85, 1.25, 0.7);
     this.bodyGroup.add(gemMesh);
 
-    // --- Head Group (Adorable Rounded Owl-like Scottish Fold Kitten Head!) ---
+    // --- Head Group (Adorable Rounded Owl-like Scottish Fold Kitten Head) ---
     this.headGroup = new THREE.Group();
     this.headGroup.position.set(0, 0.29, 0.175);
     this.bodyGroup.add(this.headGroup);
@@ -633,6 +815,40 @@ export class CatMesh {
     nose.position.set(0, -0.022, 0.285);
     nose.scale.set(1.2, 0.85, 0.75);
     this.headGroup.add(nose);
+
+    // --- Subtle Expressive Mouth, Pink Tongue & Kitten Fangs ---
+    this.mouthGroup = new THREE.Group();
+    this.mouthGroup.position.set(0, -0.072, 0.268);
+    this.headGroup.add(this.mouthGroup);
+
+    const mouthCavityGeo = new THREE.SphereGeometry(0.036, 10, 8);
+    const tongueGeo = new THREE.CapsuleGeometry(0.015, 0.032, 4, 8);
+    const fangGeo = new THREE.ConeGeometry(0.008, 0.024, 6);
+    this.disposables.push(mouthCavityGeo, tongueGeo, fangGeo);
+
+    this.mouthCavity = new THREE.Mesh(mouthCavityGeo, mouthCavityMat);
+    this.mouthCavity.scale.set(1.0, 0.9, 0.52);
+    this.mouthCavity.visible = false;
+    this.mouthGroup.add(this.mouthCavity);
+
+    this.tongueMesh = new THREE.Mesh(tongueGeo, tongueMat);
+    this.tongueMesh.position.set(0, -0.015, 0.026);
+    this.tongueMesh.rotation.x = Math.PI * 0.36;
+    this.tongueMesh.scale.set(1.05, 1.0, 0.55);
+    this.tongueMesh.visible = false;
+    this.mouthGroup.add(this.tongueMesh);
+
+    this.fangLeft = new THREE.Mesh(fangGeo, fangMat);
+    this.fangLeft.position.set(0.02, 0.012, 0.022);
+    this.fangLeft.rotation.z = Math.PI;
+    this.fangLeft.visible = false;
+    this.mouthGroup.add(this.fangLeft);
+
+    this.fangRight = new THREE.Mesh(fangGeo, fangMat);
+    this.fangRight.position.set(-0.02, 0.012, 0.022);
+    this.fangRight.rotation.z = Math.PI;
+    this.fangRight.visible = false;
+    this.mouthGroup.add(this.fangRight);
 
     // Fine expressive whiskers (3 per side)
     const whiskerGeo = new THREE.CylinderGeometry(0.004, 0.002, 0.16, 4);
@@ -674,7 +890,7 @@ export class CatMesh {
       // Wide-set on upper-side crown so the round skull stays adorable
       earPivot.position.set(side * 0.19, 0.165, 0.025);
 
-      // Folded snugly FORWARD (+X rot) and DOWNWARD toward cheek (∓Z rot)
+      // Folded snugly FORWARD (+X rot) and DOWNWARD toward cheek
       const foldHolder = new THREE.Group();
       foldHolder.rotation.set(0.95, side * 0.28, -side * 0.62);
       earPivot.add(foldHolder);
@@ -751,7 +967,7 @@ export class CatMesh {
       this.disposables.push(segGeo);
       const segMesh = new THREE.Mesh(
         segGeo,
-        i === 4 && !isEmber ? creamMat : furTailMat,
+        i === 4 && !isBeatriz ? creamMat : furTailMat,
       );
       segMesh.position.set(0, 0, -segLen * 0.5);
       segMesh.scale.set(0.92, 0.94, 1.38);
@@ -760,6 +976,7 @@ export class CatMesh {
 
       parentObj.add(segGroup);
       this.tailSegments.push(segGroup);
+      this.tailSegmentMeshes.push(segMesh);
       parentObj = segGroup;
     }
 
@@ -780,7 +997,7 @@ export class CatMesh {
     this.auraHalo.position.set(0, 0.46, -0.26);
     this.pivotGroup.add(this.auraHalo);
 
-    // --- Floating Ori-Style Spirit Wisp (Orbits Active Cat!) ---
+    // --- Floating Ori-Style Spirit Wisp (Orbits Active Cat) ---
     this.wispGroup = new THREE.Group();
     this.wispGroup.position.set(0, 0.85, 0.15);
     this.root.add(this.wispGroup);
@@ -865,7 +1082,6 @@ export class CatMesh {
     this.bashArrowPivot = new THREE.Group();
     this.bashAimGroup.add(this.bashArrowPivot);
 
-    // Oriented along +X when bashArrowPivot.rotation.z === 0
     const shaft = new THREE.Mesh(shaftGeo, bashArrowMat);
     shaft.rotation.z = -Math.PI * 0.5;
     shaft.position.set(1.05, 0, 0.15);
@@ -873,6 +1089,175 @@ export class CatMesh {
     tip.rotation.z = -Math.PI * 0.5;
     tip.position.set(1.56, 0, 0.15);
     this.bashArrowPivot.add(shaft, tip);
+
+    // --- Pooled Meow Acoustic Concentric Rings (2 rings, 0 allocations/frame) ---
+    this.meowRingGroup = new THREE.Group();
+    this.meowRingGroup.visible = false;
+    this.root.add(this.meowRingGroup);
+
+    const meowRingGeo = new THREE.TorusGeometry(0.42, 0.022, 8, 36);
+    this.disposables.push(meowRingGeo);
+    for (let i = 0; i < 2; i++) {
+      const mat = new THREE.MeshBasicNodeMaterial({
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      // HDR luminance above bloom threshold (0.78)
+      const ringCol = i === 0 ? spiritColor : spiritSecondary;
+      mat.colorNode = color(ringCol).mul(float(isBeatriz ? 2.1 : 2.3));
+      this.disposables.push(mat);
+
+      const mesh = new THREE.Mesh(meowRingGeo, mat);
+      mesh.position.set(0, 0.24, 0.16);
+      this.meowRingGroup.add(mesh);
+      this.meowRings.push(mesh);
+      this.meowRingMats.push(mat);
+    }
+
+    // --- Pooled Growl / Snarl Jagged Pulse Ring (1 draw call) ---
+    const growlGeo = createJaggedPulseGeometry(0.32, 0.62, 12);
+    this.growlPulseMat = new THREE.MeshBasicNodeMaterial({
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.growlPulseMat.colorNode = color(isBeatriz ? 0xff7636 : 0xb394ff).mul(
+      float(2.4),
+    );
+    this.disposables.push(growlGeo, this.growlPulseMat);
+
+    this.growlPulseMesh = new THREE.Mesh(growlGeo, this.growlPulseMat);
+    this.growlPulseMesh.position.set(0, 0.16, 0.18);
+    this.growlPulseMesh.visible = false;
+    this.root.add(this.growlPulseMesh);
+
+    // --- Pooled 3-Claw Luminous Crescent Arc VFX (Additive HDR, 0.22s) ---
+    this.attackClawGroup = new THREE.Group();
+    this.attackClawGroup.visible = false;
+    this.root.add(this.attackClawGroup);
+
+    const clawOuterGeo = createClawCrescentGeometry(0.88, 0.082, Math.PI * 0.72, 20);
+    const clawMidGeo = createClawCrescentGeometry(0.75, 0.105, Math.PI * 0.78, 20);
+    const clawInnerGeo = createClawCrescentGeometry(0.62, 0.078, Math.PI * 0.68, 20);
+    this.disposables.push(clawOuterGeo, clawMidGeo, clawInnerGeo);
+
+    const clawMat = new THREE.MeshBasicNodeMaterial({
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    // TSL slash reveal along uv.x driven by uAttackProgress (0 -> 1)
+    const clawUv = uv();
+    const headEdge = this.uAttackProgress.mul(1.35);
+    const tailEdge = this.uAttackProgress.mul(1.35).sub(0.68);
+    const leadMask = float(1.0).sub(
+      smoothstep(headEdge.sub(0.1), headEdge.add(0.05), clawUv.x),
+    );
+    const trailMask = smoothstep(tailEdge.sub(0.12), tailEdge.add(0.18), clawUv.x);
+    const widthCore = float(1.0).sub(clawUv.y.sub(0.5).abs().mul(2.0));
+    const clawAlpha = clamp(
+      leadMask.mul(trailMask).mul(smoothstep(0.0, 0.55, widthCore)).mul(this.uAttackOpacity),
+      0.0,
+      1.0,
+    );
+    const clawCoreCol = mix(
+      color(isBeatriz ? 0xff7b29 : 0x87b8ff),
+      color(isBeatriz ? 0xfff0c2 : 0xf0e4ff),
+      smoothstep(0.2, 0.9, widthCore),
+    );
+    clawMat.colorNode = clawCoreCol.mul(float(2.65));
+    clawMat.opacityNode = clawAlpha;
+    this.disposables.push(clawMat);
+
+    const clawGeos = [clawOuterGeo, clawMidGeo, clawInnerGeo];
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(clawGeos[i], clawMat);
+      m.position.z = 0.22 + (i - 1) * 0.03;
+      this.attackClawGroup.add(m);
+      this.attackClawMeshes.push(m);
+    }
+
+    // --- World-Space Downed Bleedout / Revive Radial Ring (TSL atan(y, x)) ---
+    const downedRingGeo = new THREE.RingGeometry(0.56, 0.72, 48);
+    const downedRingMat = new THREE.MeshBasicNodeMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    // RingGeometry UVs are centered at (0.5, 0.5). Using atan(-p.x, -p.y) places the
+    // branch cut cleanly at 12 o'clock and sweeps 0 -> 1 clockwise!
+    const ringCentered = uv().sub(vec2(0.5, 0.5));
+    const angleNorm = atan(ringCentered.x.negate(), ringCentered.y.negate())
+      .add(PI)
+      .div(PI2);
+
+    const bleedArc = float(1.0)
+      .sub(
+        smoothstep(
+          this.uBleedoutRatio.sub(0.016),
+          this.uBleedoutRatio.add(0.016),
+          angleNorm,
+        ),
+      )
+      .mul(step(0.004, this.uBleedoutRatio));
+
+    const reviveArc = float(1.0)
+      .sub(
+        smoothstep(
+          this.uReviveRatio.sub(0.016),
+          this.uReviveRatio.add(0.016),
+          angleNorm,
+        ),
+      )
+      .mul(step(0.01, this.uReviveRatio));
+
+    const catRingColor = color(spiritColor);
+    const urgentRedColor = color(0xff263b);
+    const reviveGoldColor = color(0x9effdb);
+    const bleedColor = mix(catRingColor, urgentRedColor, this.uDownedUrgency);
+    const finalRingColor = mix(bleedColor, reviveGoldColor, reviveArc);
+
+    const hdrBoost = mix(
+      float(1.45),
+      float(2.45),
+      max(this.uDownedUrgency, reviveArc),
+    ).mul(this.uDownedPulse);
+
+    const trackAlpha = float(0.2);
+    const fillAlpha = max(bleedArc.mul(0.92), reviveArc.mul(0.98));
+
+    downedRingMat.colorNode = finalRingColor.mul(hdrBoost);
+    downedRingMat.opacityNode = clamp(max(trackAlpha, fillAlpha), 0.0, 1.0);
+    this.disposables.push(downedRingGeo, downedRingMat);
+
+    this.downedRingMesh = new THREE.Mesh(downedRingGeo, downedRingMat);
+    this.downedRingMesh.position.set(0, 0.18, 0.34);
+    this.downedRingMesh.visible = false;
+    this.root.add(this.downedRingMesh);
+
+    // Faint distress SOS halo wave when downed
+    const distressGeo = new THREE.TorusGeometry(0.66, 0.016, 8, 36);
+    this.distressRingMat = new THREE.MeshBasicNodeMaterial({
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.distressRingMat.colorNode = color(spiritColor).mul(float(1.6));
+    this.disposables.push(distressGeo, this.distressRingMat);
+
+    this.distressRingMesh = new THREE.Mesh(distressGeo, this.distressRingMat);
+    this.distressRingMesh.position.set(0, 0.18, 0.3);
+    this.distressRingMesh.visible = false;
+    this.root.add(this.distressRingMesh);
   }
 
   public update(
@@ -882,12 +1267,40 @@ export class CatMesh {
     time: number,
   ): void {
     const safeDt = Math.min(Math.max(dt, 0.0001), 0.05);
+    const isBeatriz = this.id === 'beatriz';
+
+    // Detect fresh action VFX triggers cleanly regardless of Gameplay timer constants
+    const actionChanged = cat.actionAnim !== this.lastActionAnim;
+    const actionRetriggered =
+      cat.actionAnim !== 'none' && cat.actionAnimTimer > this.lastActionTimer + 0.05;
+    if (actionChanged || actionRetriggered) {
+      if (cat.actionAnim === 'meow') {
+        this.meowVfxTimer = MEOW_VFX_DURATION;
+      } else if (cat.actionAnim === 'growl') {
+        this.growlVfxTimer = GROWL_VFX_DURATION;
+      } else if (cat.actionAnim === 'attack') {
+        this.attackVfxTimer = ATTACK_VFX_DURATION;
+        this.attackFacing = cat.facing;
+      }
+    }
+    this.lastActionAnim = cat.actionAnim;
+    this.lastActionTimer = cat.actionAnimTimer;
+
+    if (this.meowVfxTimer > 0) this.meowVfxTimer = Math.max(0, this.meowVfxTimer - safeDt);
+    if (this.growlVfxTimer > 0) this.growlVfxTimer = Math.max(0, this.growlVfxTimer - safeDt);
+    if (this.attackVfxTimer > 0) this.attackVfxTimer = Math.max(0, this.attackVfxTimer - safeDt);
+
+    // Smooth anti-clipping Z offset during social chase idle
+    const targetZOffset =
+      cat.idleSocialState === 'chase' ? (isBeatriz ? 0.42 : -0.42) : 0;
+    this.currentZOffset +=
+      (targetZOffset - this.currentZOffset) * (1 - Math.exp(-10 * safeDt));
 
     // Sync world root position
-    this.root.position.set(cat.x, cat.y, 0);
+    this.root.position.set(cat.x, cat.y, this.currentZOffset);
 
-    // Respawn invulnerability shimmer
-    if (cat.invulnTimer > 0) {
+    // Respawn invulnerability shimmer (never hide while downed so downed visuals remain crisp)
+    if (cat.invulnTimer > 0 && cat.state !== 'downed') {
       this.pivotGroup.visible = Math.floor(time * 22) % 2 === 0;
     } else {
       this.pivotGroup.visible = true;
@@ -902,17 +1315,32 @@ export class CatMesh {
       targetYaw = Math.sin(time * 3.2) * 0.45;
     } else if (cat.state === 'climbRope') {
       targetYaw = cat.facing === 1 ? 0.85 : -0.85;
+    } else if (cat.state === 'climbTree') {
+      targetYaw = cat.facing === 1 ? 0.62 : -0.62;
     } else if (cat.state === 'wallSlide') {
       targetYaw = cat.onWall === 1 ? 1.38 : -1.38;
+    } else if (cat.state === 'downed') {
+      targetYaw = cat.facing === 1 ? 0.65 : -0.65;
+    } else if (cat.cutscenePose === 'lookAtHorizon') {
+      targetYaw = 1.28;
+    } else if (cat.cutscenePose === 'sleep') {
+      targetYaw = isBeatriz ? 0.55 : -0.55;
+    } else if (cat.cutscenePose === 'unisonMeow') {
+      targetYaw = isBeatriz ? 0.72 : -0.72;
     }
+
     const yawLerp = 1 - Math.exp(-16 * safeDt);
     this.currentYaw += (targetYaw - this.currentYaw) * yawLerp;
     this.facingGroup.rotation.y = this.currentYaw;
 
     // Reset base pose offsets before applying state animation
     let bodyY = 0.34;
+    let bodyZ = 0;
     let bodyPitch = 0;
     let bodyRoll = 0;
+    let torsoScaleX = 0.98;
+    let torsoScaleY = 0.92;
+    let torsoScaleZ = 1.36;
     let headPitch = 0;
     let headRoll = 0;
     let flRotX = 0;
@@ -920,12 +1348,19 @@ export class CatMesh {
     let blRotX = 0;
     let brRotX = 0;
     let earBounce = 0;
+    let earFlatten = 0;
+    let forcedEyeScaleY: number | null = null;
+    let mouthOpen = 0;
+    let showTongue = false;
+    let tonguePhase = 0;
+    let showFangs = false;
+    let targetTailBristle = 1.0;
 
     const speedRatio = Math.min(1, Math.abs(cat.vx) / 8.4);
 
     switch (cat.state) {
       case 'idle': {
-        const breath = Math.sin(time * 2.8 + (this.id === 'ember' ? 0 : 1.7));
+        const breath = Math.sin(time * 2.8 + (isBeatriz ? 0 : 1.7));
         bodyY = 0.34 + breath * 0.014;
         headPitch = breath * 0.04;
         headRoll = Math.sin(time * 1.4) * 0.05;
@@ -934,7 +1369,7 @@ export class CatMesh {
       }
 
       case 'run': {
-        // Snappy feline bounding gallop: front pair and back pair out of phase!
+        // Snappy feline bounding gallop: front pair and back pair out of phase
         const phase = cat.animTime * 15.5;
         const frontSwing = Math.sin(phase);
         const backSwing = Math.sin(phase + Math.PI * 0.82);
@@ -991,7 +1426,7 @@ export class CatMesh {
       }
 
       case 'holdRope': {
-        // Heroic braced counterweight pull: leaned back, front paws gripping forward!
+        // Heroic braced counterweight pull
         const strain = Math.sin(time * 9.5) * 0.015;
         bodyY = 0.31;
         bodyPitch = -0.3 + strain;
@@ -1005,7 +1440,6 @@ export class CatMesh {
       }
 
       case 'climbRope': {
-        // Vertical climbing paws cycling cleanly with ropeClimbT
         const climbPhase = cat.ropeClimbT * 38;
         bodyY = 0.38;
         bodyPitch = -0.58;
@@ -1018,8 +1452,27 @@ export class CatMesh {
         break;
       }
 
+      case 'climbTree': {
+        // Vertical body gripping the tree trunk, paws alternating with vertical climb
+        const movingVert = Math.abs(cat.vy) > 0.15;
+        const treePhase = movingVert
+          ? cat.y * 6.5
+          : cat.y * 6.5 + Math.sin(time * 3.2) * 0.08;
+        const stepSwing = Math.sin(treePhase);
+        bodyY = 0.42;
+        bodyPitch = -1.18;
+        headPitch = 0.68;
+        headRoll = stepSwing * 0.08;
+        bodyRoll = stepSwing * 0.1;
+        flRotX = -1.18 + stepSwing * 0.52;
+        frRotX = -1.18 - stepSwing * 0.52;
+        blRotX = -0.52 - stepSwing * 0.46;
+        brRotX = -0.52 + stepSwing * 0.46;
+        earBounce = Math.abs(stepSwing) * 0.08;
+        break;
+      }
+
       case 'crouchBoost': {
-        // Crouched flat and coiled like a playful springboard!
         const pulse = Math.sin(time * 6.5) * 0.016;
         bodyY = 0.23 + pulse;
         bodyPitch = 0.08;
@@ -1033,7 +1486,6 @@ export class CatMesh {
       }
 
       case 'bashAim': {
-        // Curled glowing energy ball charging to launch!
         const hover = Math.sin(time * 14) * 0.03;
         bodyY = 0.39 + hover;
         bodyPitch = -0.15;
@@ -1044,8 +1496,49 @@ export class CatMesh {
         break;
       }
 
+      case 'downed': {
+        // Lying on side panting softly, weary half-closed eyes
+        const urgentFactor = cat.bleedoutTimer <= BLEEDOUT_URGENT_SEC ? 1 : 0;
+        const pantFreq = urgentFactor > 0 ? 7.8 : 4.6;
+        const pant = Math.sin(time * pantFreq);
+        bodyY = 0.18 + pant * 0.012;
+        bodyPitch = 0.08;
+        bodyRoll = cat.facing === 1 ? 1.15 : -1.15;
+        torsoScaleY = 0.92 + pant * 0.055;
+        torsoScaleX = 0.98 - pant * 0.03;
+        headPitch = 0.2 + pant * 0.04;
+        headRoll = (cat.facing === 1 ? -0.32 : 0.32);
+        flRotX = -0.45;
+        frRotX = -0.25;
+        blRotX = 0.42;
+        brRotX = 0.28;
+        earFlatten = 0.34;
+        forcedEyeScaleY = 0.18;
+        mouthOpen = 0.28 + Math.max(0, pant) * 0.2;
+        break;
+      }
+
+      case 'lickRevive': {
+        // Affectionate lean down over sister with 4Hz tongue lapping
+        const lickWave = Math.sin(time * Math.PI * 2 * 4.0);
+        bodyY = 0.28;
+        bodyPitch = 0.42;
+        headPitch = 0.24 + lickWave * 0.16;
+        headRoll = Math.sin(time * 3.1) * 0.08;
+        flRotX = -0.32;
+        frRotX = -0.24;
+        blRotX = 0.36;
+        brRotX = 0.36;
+        earBounce = 0.06;
+        forcedEyeScaleY = 0.42;
+        mouthOpen = 0.45;
+        showTongue = true;
+        tonguePhase = lickWave;
+        break;
+      }
+
       case 'victory': {
-        const hop = Math.abs(Math.sin(time * 6.4 + (this.id === 'ember' ? 0 : 1.1)));
+        const hop = Math.abs(Math.sin(time * 6.4 + (isBeatriz ? 0 : 1.1)));
         bodyY = 0.34 + hop * 0.16;
         bodyPitch = -0.18 * hop;
         headRoll = Math.sin(time * 4.5) * 0.16;
@@ -1056,10 +1549,286 @@ export class CatMesh {
         earBounce = hop * 0.18;
         break;
       }
+
+      case 'cutscene': {
+        const breath = Math.sin(time * 2.5 + (isBeatriz ? 0 : 1.4));
+        bodyY = 0.34 + breath * 0.012;
+        headPitch = breath * 0.03;
+        break;
+      }
     }
 
-    this.bodyGroup.position.y = bodyY;
+    // --- Autonomous Social Idle States (groom, playFight, chase) ---
+    if (
+      cat.idleSocialState !== 'none' &&
+      cat.state !== 'downed' &&
+      cat.state !== 'cutscene' &&
+      cat.state !== 'lickRevive'
+    ) {
+      if (cat.idleSocialState === 'groom') {
+        const isActor =
+          cat.idleSocialRole === 'actor' ||
+          (cat.idleSocialRole === 'none' && isBeatriz);
+        if (isActor) {
+          const lick = Math.sin(time * Math.PI * 2 * 3.8);
+          bodyY = 0.3;
+          bodyPitch = 0.32;
+          headPitch = 0.22 + lick * 0.15;
+          headRoll = Math.sin(time * 2.4) * 0.08;
+          flRotX = -0.28;
+          frRotX = -0.18;
+          forcedEyeScaleY = 0.38;
+          mouthOpen = 0.38;
+          showTongue = true;
+          tonguePhase = lick;
+        } else {
+          // Receiver loafing happily while being groomed
+          const purr = Math.sin(time * 3.8);
+          bodyY = 0.26 + purr * 0.01;
+          bodyPitch = 0.06;
+          headPitch = -0.08;
+          headRoll = (isBeatriz ? -0.24 : 0.24) + purr * 0.08;
+          flRotX = -0.42;
+          frRotX = -0.42;
+          blRotX = 0.5;
+          brRotX = 0.5;
+          forcedEyeScaleY = 0.2;
+        }
+      } else if (cat.idleSocialState === 'playFight') {
+        const isPouncer =
+          cat.idleSocialRole === 'actor' ||
+          (cat.idleSocialRole === 'none' && isBeatriz);
+        if (isPouncer) {
+          // Beatriz leaps and bats playfully with front paws
+          const hop = Math.abs(Math.sin(time * 5.2));
+          const bat = Math.sin(time * 13.5);
+          bodyY = 0.33 + hop * 0.14;
+          bodyPitch = -0.16 + hop * 0.24;
+          headPitch = 0.12 - hop * 0.15;
+          headRoll = bat * 0.14;
+          flRotX = -0.95 + bat * 0.5;
+          frRotX = -0.82 - bat * 0.5;
+          blRotX = 0.45 * hop;
+          brRotX = 0.45 * hop;
+          earBounce = hop * 0.16;
+        } else {
+          // Serena rolls joyfully belly-up batting paws in the air
+          const wiggle = Math.sin(time * 4.4);
+          const pawKick = Math.sin(time * 11.5);
+          bodyY = 0.24;
+          bodyRoll = (cat.facing === 1 ? 1 : -1) * (2.52 + wiggle * 0.2);
+          bodyPitch = -0.08;
+          headPitch = 0.14;
+          headRoll = wiggle * 0.22;
+          flRotX = -0.85 + pawKick * 0.42;
+          frRotX = -0.85 - pawKick * 0.42;
+          blRotX = 0.65 - pawKick * 0.36;
+          brRotX = 0.65 + pawKick * 0.36;
+          earBounce = 0.12;
+        }
+      } else if (cat.idleSocialState === 'chase') {
+        // Animated joyful chase bounce even if momentarily slowed
+        const chasePhase = time * 16.5 + (isBeatriz ? 0 : 1.3);
+        if (cat.state === 'idle') {
+          // Playful crouched play-bow ready to dart
+          bodyY = 0.28 + Math.abs(Math.sin(chasePhase * 0.5)) * 0.05;
+          bodyPitch = 0.28;
+          headPitch = -0.24;
+          flRotX = -0.7;
+          frRotX = -0.7;
+        } else {
+          bodyY += 0.025;
+          earBounce += 0.08;
+        }
+      }
+    }
+
+    // --- Expressive Cutscene Poses (9 official poses) ---
+    let isUnisonMeowing = false;
+    if (cat.cutscenePose !== 'none') {
+      switch (cat.cutscenePose) {
+        case 'sleep': {
+          const sleepBreath = Math.sin(time * 1.65 + (isBeatriz ? 0 : 0.9));
+          bodyY = 0.21 + sleepBreath * 0.012;
+          bodyPitch = 0.12;
+          bodyRoll = isBeatriz ? 0.36 : -0.36;
+          torsoScaleY = 0.9 + sleepBreath * 0.04;
+          headPitch = 0.36;
+          headRoll = isBeatriz ? 0.28 : -0.28;
+          flRotX = -0.58;
+          frRotX = -0.52;
+          blRotX = 0.68;
+          brRotX = 0.62;
+          earFlatten = 0.14;
+          forcedEyeScaleY = 0.08;
+          break;
+        }
+
+        case 'nuzzle': {
+          const sway = Math.sin(time * 2.2);
+          bodyY = 0.31;
+          bodyPitch = 0.14;
+          headPitch = 0.1 + sway * 0.06;
+          headRoll = (isBeatriz ? 0.26 : -0.26) + sway * 0.14;
+          flRotX = -0.18;
+          frRotX = -0.14;
+          forcedEyeScaleY = 0.22;
+          break;
+        }
+
+        case 'cower': {
+          const shiver = Math.sin(time * 28 + (isBeatriz ? 0 : 1.9)) * 0.035;
+          bodyY = 0.21;
+          bodyPitch = 0.16;
+          bodyRoll = shiver;
+          headPitch = -0.06;
+          headRoll = shiver * 1.6;
+          flRotX = -0.64;
+          frRotX = -0.64;
+          blRotX = 0.72;
+          brRotX = 0.72;
+          earFlatten = 0.54;
+          forcedEyeScaleY = 1.12;
+          break;
+        }
+
+        case 'headBunt': {
+          const bunt = Math.sin(time * 2.8);
+          bodyY = 0.32;
+          bodyPitch = 0.22 + Math.max(0, bunt) * 0.12;
+          headPitch = 0.34 + Math.max(0, bunt) * 0.1;
+          headRoll = (isBeatriz ? 0.12 : -0.12);
+          flRotX = -0.24;
+          frRotX = -0.24;
+          forcedEyeScaleY = 0.18;
+          break;
+        }
+
+        case 'alertStance': {
+          const ready = Math.sin(time * 4.5) * 0.012;
+          bodyY = 0.32 + ready;
+          bodyPitch = 0.14;
+          headPitch = -0.15;
+          flRotX = -0.35;
+          frRotX = -0.2;
+          blRotX = 0.32;
+          brRotX = 0.22;
+          earBounce = -0.12;
+          forcedEyeScaleY = 1.08;
+          break;
+        }
+
+        case 'lookAtHorizon': {
+          const breeze = Math.sin(time * 2.1);
+          bodyY = 0.35 + breeze * 0.01;
+          bodyPitch = -0.08;
+          headPitch = -0.22 + breeze * 0.04;
+          headRoll = Math.sin(time * 1.2) * 0.04;
+          earBounce = breeze * 0.07;
+          break;
+        }
+
+        case 'unisonMeow': {
+          isUnisonMeowing = true;
+          const sing = Math.sin(time * 5.2) * 0.04;
+          bodyY = 0.35 + Math.abs(sing) * 0.35;
+          bodyPitch = -0.14;
+          headPitch = -0.36 + sing;
+          earBounce = -0.1;
+          mouthOpen = 0.85 + sing * 1.4;
+          break;
+        }
+
+        case 'snarl': {
+          const shake = Math.sin(time * 32) * 0.03;
+          bodyY = 0.42;
+          bodyPitch = 0.14;
+          bodyRoll = shake;
+          torsoScaleY = 1.18;
+          torsoScaleZ = 1.24;
+          headPitch = 0.24;
+          flRotX = -0.36;
+          frRotX = -0.3;
+          blRotX = 0.36;
+          brRotX = 0.32;
+          earFlatten = 0.6;
+          forcedEyeScaleY = 0.62;
+          mouthOpen = 0.72;
+          showFangs = true;
+          targetTailBristle = 1.45;
+          break;
+        }
+
+        case 'lick': {
+          const lickWave = Math.sin(time * Math.PI * 2 * 4.0);
+          bodyY = 0.28;
+          bodyPitch = 0.4;
+          headPitch = 0.22 + lickWave * 0.16;
+          headRoll = Math.sin(time * 2.8) * 0.08;
+          flRotX = -0.28;
+          frRotX = -0.22;
+          forcedEyeScaleY = 0.36;
+          mouthOpen = 0.44;
+          showTongue = true;
+          tonguePhase = lickWave;
+          break;
+        }
+      }
+    }
+
+    // --- Expressive Action Animation Overlays (meow, growl, attack, lickRevive) ---
+    if (cat.actionAnim === 'meow') {
+      headPitch = -0.35;
+      bodyPitch -= 0.08;
+      earBounce -= 0.12;
+      mouthOpen = Math.max(mouthOpen, 0.88);
+    } else if (cat.actionAnim === 'growl') {
+      // Iconic Halloween-cat arched back, flattened ears & bristled 5-segment tail!
+      const shiver = Math.sin(time * 34) * 0.03;
+      bodyY += 0.08;
+      bodyPitch = 0.14;
+      bodyRoll += shiver;
+      torsoScaleY = 1.18;
+      torsoScaleZ = 1.24;
+      headPitch = 0.24;
+      earFlatten = Math.max(earFlatten, 0.62);
+      forcedEyeScaleY = 0.62;
+      mouthOpen = Math.max(mouthOpen, 0.74);
+      showFangs = true;
+      targetTailBristle = 1.45;
+    } else if (cat.actionAnim === 'attack') {
+      const atkProgress =
+        1 - Math.min(1, Math.max(0, this.attackVfxTimer / ATTACK_VFX_DURATION));
+      const lunge = Math.sin(atkProgress * Math.PI);
+      bodyZ = lunge * 0.14;
+      bodyPitch += 0.22 * lunge;
+      headPitch -= 0.08 * lunge;
+      if (isBeatriz) {
+        // Beatriz: bold forward ember slash
+        flRotX = -1.42 * lunge + flRotX * (1 - lunge);
+        frRotX = -0.65 * lunge + frRotX * (1 - lunge);
+      } else {
+        // Serena: graceful lunar spin-slash
+        bodyRoll += (cat.facing === 1 ? -0.35 : 0.35) * lunge;
+        flRotX = -1.25 * lunge + flRotX * (1 - lunge);
+        frRotX = -1.25 * lunge + frRotX * (1 - lunge);
+      }
+      earFlatten = Math.max(earFlatten, 0.28 * lunge);
+    } else if (cat.actionAnim === 'lickRevive' && cat.state !== 'lickRevive') {
+      const lickWave = Math.sin(time * Math.PI * 2 * 4.0);
+      bodyY = 0.28;
+      bodyPitch = 0.42;
+      headPitch = 0.24 + lickWave * 0.16;
+      forcedEyeScaleY = 0.42;
+      mouthOpen = 0.45;
+      showTongue = true;
+      tonguePhase = lickWave;
+    }
+
+    // Apply body, torso & head transforms
+    this.bodyGroup.position.set(0, bodyY, bodyZ);
     this.bodyGroup.rotation.set(bodyPitch, 0, bodyRoll);
+    this.torsoMesh.scale.set(torsoScaleX, torsoScaleY, torsoScaleZ);
     this.headGroup.rotation.set(headPitch, 0, headRoll);
 
     this.legFL.rotation.x = flRotX;
@@ -1067,38 +1836,77 @@ export class CatMesh {
     this.legBL.rotation.x = blRotX;
     this.legBR.rotation.x = brRotX;
 
-    // Subtle expressive folded-ear bounce
-    this.earLeft.rotation.z = earBounce;
-    this.earRight.rotation.z = -earBounce;
+    // Expressive Scottish Fold ear bounce & flattening (for growl / cower / downed)
+    this.earLeft.rotation.set(earFlatten * 0.65, 0, earBounce - earFlatten * 0.55);
+    this.earRight.rotation.set(earFlatten * 0.65, 0, -earBounce + earFlatten * 0.55);
 
-    // Natural occasional kitten eye blinks
+    // Expressive mouth, animated 4Hz tongue & kitten fangs
+    if (mouthOpen > 0.04) {
+      this.mouthCavity.visible = true;
+      this.mouthCavity.scale.set(
+        0.82 + mouthOpen * 0.52,
+        0.55 + mouthOpen * 0.85,
+        0.52,
+      );
+    } else {
+      this.mouthCavity.visible = false;
+    }
+
+    this.tongueMesh.visible = showTongue;
+    if (showTongue) {
+      const ext = 0.5 + 0.5 * tonguePhase; // 0..1 at 4Hz
+      this.tongueMesh.position.set(0, -0.016 - ext * 0.018, 0.02 + ext * 0.032);
+      this.tongueMesh.rotation.x = Math.PI * (0.28 + ext * 0.24);
+      this.tongueMesh.scale.set(1.05, 0.85 + ext * 0.45, 0.55);
+    }
+
+    this.fangLeft.visible = showFangs;
+    this.fangRight.visible = showFangs;
+
+    // Natural occasional kitten eye blinks (overridden by downed/sleep/lick/growl expressions)
     this.blinkTimer -= safeDt;
     if (this.blinkTimer <= -0.13) {
-      this.blinkTimer = 2.8 + ((Math.sin(time * 7.3) + 1) * 1.4);
+      this.blinkTimer = 2.8 + (Math.sin(time * 7.3) + 1) * 1.4;
     }
     const isBlinking =
+      forcedEyeScaleY === null &&
       this.blinkTimer <= 0 &&
       cat.state !== 'bashAim' &&
       cat.state !== 'holdRope';
-    const eyeScaleY = isBlinking ? 0.1 : 1.04;
+    const eyeScaleY = forcedEyeScaleY !== null ? forcedEyeScaleY : isBlinking ? 0.1 : 1.04;
     this.eyeLeft.scale.y = eyeScaleY;
     this.eyeRight.scale.y = eyeScaleY;
 
-    // --- 5-Segment Fluffy Spring-Physics Tail ---
-    const targetTailPitch =
-      cat.state === 'victory'
-        ? 0.55
-        : cat.state === 'crouchBoost'
-          ? 0.45
-          : cat.state === 'fall'
-            ? 0.65
-            : cat.state === 'jump' || cat.state === 'bashLaunch'
-              ? -0.35
-              : 0.28 - speedRatio * 0.32;
+    // --- 5-Segment Fluffy Spring-Physics Tail (with bristling for Growl/Snarl) ---
+    const isGrowling = cat.actionAnim === 'growl' || cat.cutscenePose === 'snarl';
+    const targetTailPitch = isGrowling
+      ? 0.92
+      : cat.state === 'downed'
+        ? -0.25
+        : cat.state === 'climbTree'
+          ? -0.75
+          : cat.cutscenePose === 'sleep'
+            ? -0.18
+            : cat.cutscenePose === 'cower'
+              ? -0.68
+              : cat.state === 'victory'
+                ? 0.55
+                : cat.state === 'crouchBoost'
+                  ? 0.45
+                  : cat.state === 'fall'
+                    ? 0.65
+                    : cat.state === 'jump' || cat.state === 'bashLaunch'
+                      ? -0.35
+                      : 0.28 - speedRatio * 0.32;
 
     const targetTailYaw =
-      Math.sin(time * (cat.state === 'victory' ? 8.5 : 3.2) + (this.id === 'ember' ? 0 : 2)) *
-      (cat.state === 'idle' || cat.state === 'victory' ? 0.24 : 0.12);
+      cat.cutscenePose === 'sleep'
+        ? (isBeatriz ? 0.55 : -0.55)
+        : Math.sin(
+            time * (cat.state === 'victory' || isGrowling ? 8.5 : 3.2) +
+              (isBeatriz ? 0 : 2),
+          ) *
+          (cat.state === 'idle' || cat.state === 'victory' ? 0.24 : 0.12);
 
     const springK = 52;
     const damp = 8.5;
@@ -1110,15 +1918,137 @@ export class CatMesh {
       ((targetTailYaw - this.tailYaw) * springK - this.tailYawVel * damp) * safeDt;
     this.tailYaw += this.tailYawVel * safeDt;
 
+    this.tailBristle +=
+      (targetTailBristle - this.tailBristle) * (1 - Math.exp(-16 * safeDt));
+
     for (let i = 0; i < this.tailSegments.length; i++) {
       const seg = this.tailSegments[i];
       const wave = Math.sin(time * 5.2 - i * 0.65) * 0.065;
       seg.rotation.x = this.tailPitch * (i === 0 ? 0.9 : 0.45) + wave * 0.4;
       seg.rotation.y = this.tailYaw * (0.45 + i * 0.14) + wave;
+
+      // Bristle all 5 tail segments smoothly up to 1.45x when growling/snarling
+      const segMesh = this.tailSegmentMeshes[i];
+      segMesh.scale.set(
+        0.92 * this.tailBristle,
+        0.94 * this.tailBristle,
+        1.38 * (1 + (this.tailBristle - 1) * 0.22),
+      );
+    }
+
+    // --- Pooled Meow Acoustic Concentric Rings (2 rings) ---
+    if (isUnisonMeowing) {
+      this.unisonMeowAccum += safeDt;
+      if (this.unisonMeowAccum >= 1.05) {
+        this.unisonMeowAccum = 0;
+        this.meowVfxTimer = MEOW_VFX_DURATION;
+      }
+    } else {
+      this.unisonMeowAccum = 0;
+    }
+
+    if (this.meowVfxTimer > 0) {
+      this.meowRingGroup.visible = true;
+      const elapsedMeow = MEOW_VFX_DURATION - this.meowVfxTimer;
+      const baseT = Math.min(1, Math.max(0, elapsedMeow / MEOW_VFX_DURATION));
+      // Beatriz: amber short & firm; Serena: lilac wide & shimmering
+      const maxRadiusScale = isBeatriz ? 2.45 : 3.35;
+      const mouthOffsetX = cat.facing * 0.26;
+
+      for (let i = 0; i < this.meowRings.length; i++) {
+        const ringT = Math.min(1, Math.max(0, (baseT - i * 0.18) / (1 - i * 0.18)));
+        const ring = this.meowRings[i];
+        const mat = this.meowRingMats[i];
+        if (ringT <= 0.001 || ringT >= 0.999) {
+          ring.visible = false;
+        } else {
+          ring.visible = true;
+          const easeOut = 1 - Math.pow(1 - ringT, 2.3);
+          const shimmer = isBeatriz ? 1.0 : 1.0 + Math.sin(time * 28 + i * 2) * 0.05;
+          const sc = (0.35 + easeOut * maxRadiusScale) * shimmer;
+          ring.position.set(mouthOffsetX, 0.28, 0.18 + i * 0.02);
+          ring.scale.set(sc, sc * (isBeatriz ? 0.92 : 1.02), 1);
+          mat.opacity = Math.pow(1 - ringT, 1.55) * (i === 0 ? 0.92 : 0.72);
+        }
+      }
+    } else {
+      this.meowRingGroup.visible = false;
+    }
+
+    // --- Pooled Growl / Snarl Jagged Pulse ---
+    if (this.growlVfxTimer > 0) {
+      this.growlPulseMesh.visible = true;
+      const t = 1 - Math.min(1, Math.max(0, this.growlVfxTimer / GROWL_VFX_DURATION));
+      const ease = 1 - Math.pow(1 - t, 2.8);
+      const sc = 0.55 + ease * 2.1;
+      this.growlPulseMesh.position.set(cat.facing * 0.18, 0.16, 0.2);
+      this.growlPulseMesh.scale.set(sc, sc * 0.88, 1);
+      this.growlPulseMesh.rotation.z = t * 0.45 + Math.sin(time * 48) * 0.08;
+      this.growlPulseMat.opacity = Math.pow(1 - t, 1.45) * 0.95;
+    } else {
+      this.growlPulseMesh.visible = false;
+    }
+
+    // --- Pooled 3-Claw Luminous Crescent Arc VFX (0.22s) ---
+    if (this.attackVfxTimer > 0) {
+      this.attackClawGroup.visible = true;
+      const t = 1 - Math.min(1, Math.max(0, this.attackVfxTimer / ATTACK_VFX_DURATION));
+      this.uAttackProgress.value = t;
+      this.uAttackOpacity.value = Math.sin(t * Math.PI) * 1.0;
+
+      const dir = this.attackFacing;
+      if (isBeatriz) {
+        // Beatriz: fierce horizontal/diagonal ember front claw slash
+        this.attackClawGroup.position.set(dir * 0.48, 0.08, 0.22);
+        this.attackClawGroup.scale.set(dir * 1.08, 1.0, 1.0);
+        this.attackClawGroup.rotation.set(0.18, 0, -0.35 + t * 0.65);
+      } else {
+        // Serena: graceful sweeping lunar spin crescent
+        this.attackClawGroup.position.set(dir * 0.22, 0.1, 0.24);
+        this.attackClawGroup.scale.set(dir * 1.15, 1.12, 1.0);
+        this.attackClawGroup.rotation.set(-0.22, 0, -1.1 + t * 2.6);
+      }
+    } else {
+      this.attackClawGroup.visible = false;
+      this.uAttackOpacity.value = 0;
+    }
+
+    // --- World-Space Downed Bleedout / Revive TSL Ring (atan(y, x)) ---
+    const isDowned = cat.state === 'downed';
+    this.downedRingMesh.visible = isDowned;
+    this.distressRingMesh.visible = isDowned;
+    if (isDowned) {
+      const bleedRatio = Math.min(
+        1,
+        Math.max(0, cat.bleedoutTimer / BLEEDOUT_MAX_SEC),
+      );
+      const reviveRatio = Math.min(1, Math.max(0, cat.reviveProgress));
+      const isUrgent =
+        cat.bleedoutTimer <= BLEEDOUT_URGENT_SEC && reviveRatio < 0.02;
+      const urgentPulse = isUrgent ? 0.55 + 0.45 * Math.sin(time * 16) : 0;
+
+      this.uBleedoutRatio.value = bleedRatio;
+      this.uReviveRatio.value = reviveRatio;
+      this.uDownedUrgency.value = isUrgent ? 0.5 + 0.5 * urgentPulse : 0;
+      this.uDownedPulse.value = isUrgent
+        ? 0.95 + 0.45 * urgentPulse
+        : reviveRatio > 0.01
+          ? 1.15 + Math.sin(time * 10) * 0.15
+          : 0.92 + Math.sin(time * 3.8) * 0.08;
+
+      const ringScale = isUrgent ? 1.0 + urgentPulse * 0.09 : 1.0;
+      this.downedRingMesh.scale.setScalar(ringScale);
+
+      // Gentle distress SOS ripple expanding outward
+      const sosT = (time * (isUrgent ? 1.35 : 0.72)) % 1;
+      const sosScale = 0.85 + sosT * 1.35;
+      this.distressRingMesh.scale.setScalar(sosScale);
+      this.distressRingMat.opacity = (1 - sosT) * (isUrgent ? 0.62 : 0.32);
     }
 
     // --- Floating Ori-Style Spirit Wisp Above Active Cat ---
-    const targetWispScale = isActive ? 1.0 : 0.0;
+    const targetWispScale =
+      isActive && cat.state !== 'downed' && cat.state !== 'cutscene' ? 1.0 : 0.0;
     this.wispScale += (targetWispScale - this.wispScale) * (1 - Math.exp(-10 * safeDt));
     this.wispGroup.visible = this.wispScale > 0.02;
     if (this.wispGroup.visible) {
@@ -1148,11 +2078,25 @@ export class CatMesh {
       cat.state === 'bashAim' ||
       cat.state === 'bashLaunch' ||
       cat.state === 'crouchBoost' ||
-      cat.state === 'victory';
-    this.auraMat.opacity = (isSpecialGlow ? 0.56 : 0.24) * auraPulse;
-    const haloScale = isSpecialGlow ? 1.12 : 0.85;
-    this.auraHalo.scale.setScalar(haloScale * auraPulse);
-    this.collarMat.emissiveIntensity = isActive ? 2.1 : 1.15;
+      cat.state === 'lickRevive' ||
+      cat.state === 'victory' ||
+      isUnisonMeowing;
+
+    if (isDowned) {
+      this.auraMat.opacity = 0.14 * auraPulse;
+      this.auraHalo.scale.setScalar(0.72 * auraPulse);
+      this.collarMat.emissiveIntensity = 0.45;
+    } else {
+      this.auraMat.opacity = (isSpecialGlow ? 0.56 : 0.24) * auraPulse;
+      const haloScale = isSpecialGlow ? 1.12 : 0.85;
+      this.auraHalo.scale.setScalar(haloScale * auraPulse);
+      this.collarMat.emissiveIntensity =
+        isUnisonMeowing || cat.state === 'lickRevive'
+          ? 2.8
+          : isActive
+            ? 2.1
+            : 1.15;
+    }
 
     // --- Crouch Boost Pulsing Spring Rings ---
     const showBoost = cat.state === 'crouchBoost';
@@ -1166,7 +2110,7 @@ export class CatMesh {
       this.boostRingUpper.scale.setScalar(0.82 + cycleB * 0.32);
     }
 
-    // --- Spirit Bash 3D Aim Arrow (rendered around target orb by LevelVisuals) ---
+    // --- Spirit Bash 3D Aim Arrow (rendered around target by LevelVisuals) ---
     this.bashAimGroup.visible = false;
   }
 

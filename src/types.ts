@@ -1,4 +1,4 @@
-export type CatId = 'ember' | 'lumi';
+export type CatId = 'beatriz' | 'serena';
 
 export type CatState =
   | 'idle'
@@ -11,7 +11,31 @@ export type CatState =
   | 'crouchBoost'
   | 'bashAim'
   | 'bashLaunch'
-  | 'victory';
+  | 'victory'
+  | 'climbTree'
+  | 'downed'
+  | 'lickRevive'
+  | 'cutscene';
+
+export type ActionAnim = 'none' | 'meow' | 'growl' | 'attack' | 'lickRevive';
+
+export type IdleSocialState = 'none' | 'groom' | 'playFight' | 'chase';
+
+export type IdleSocialRole = 'none' | 'actor' | 'receiver';
+
+export type CutscenePose =
+  | 'none'
+  | 'sleep'
+  | 'nuzzle'
+  | 'cower'
+  | 'headBunt'
+  | 'alertStance'
+  | 'lookAtHorizon'
+  | 'unisonMeow'
+  | 'snarl'
+  | 'lick';
+
+export type BashTargetKind = 'orb' | 'partner' | 'bomb' | null;
 
 export interface Vec2 {
   x: number;
@@ -29,6 +53,10 @@ export interface AABB {
   h: number;
 }
 
+// ============================================================================
+// Level Definitions
+// ============================================================================
+
 export type PlatformStyle = 'moss' | 'stone' | 'wood' | 'bridge' | 'wall' | 'gate';
 
 export interface PlatformDef extends AABB {
@@ -41,6 +69,7 @@ export interface PlatformDef extends AABB {
   initiallySolid?: boolean;
   /** 'bridge' becomes solid when triggered; 'gate' becomes non-solid (opens) when triggered. */
   triggerBehavior?: 'bridge' | 'gate';
+  /** Trigger source ID: may reference a latch ID, a pressure plate ID, or 'boss-defeated'. */
   linkedTriggerId?: string;
   glowColor?: number;
 }
@@ -151,19 +180,99 @@ export interface ZoneDef {
   accentColor: number;
 }
 
+export interface ClimbableTreeBranchDef {
+  y: number;
+  offsetX: number;
+  w: number;
+}
+
+export interface ClimbableTreeDef {
+  id: string;
+  x: number;
+  baseY: number;
+  topY: number;
+  trunkWidth: number;
+  canopyRadius: number;
+  branches: ClimbableTreeBranchDef[];
+  glowColor?: number;
+}
+
+export interface DropCrateDef {
+  id: string;
+  treeId: string;
+  spawnX: number;
+  spawnY: number;
+  w: number;
+  h: number;
+  landingZoneX: number;
+  landingZoneY: number;
+  respawnSec?: number;
+  color?: number;
+}
+
+export interface AcousticBellDef {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  linkedHazardIds: string[];
+  pauseDurationSec: number;
+  color: number;
+}
+
+export interface RetractableThornDef extends AABB {
+  id: string;
+  retractedSec: number;
+  telegraphSec: number;
+  extendedSec: number;
+  phaseOffsetSec: number;
+}
+
+export type DestructibleKind = 'crackedWall' | 'armoredWeb';
+
+export interface DestructibleDef extends AABB {
+  id: string;
+  kind: DestructibleKind;
+  depth?: number;
+  color?: number;
+}
+
+export interface BombNestDef {
+  id: string;
+  x: number;
+  y: number;
+  respawnSec: number;
+  fuseSec: number;
+  color?: number;
+}
+
+export type EnemyKind = 'spider' | 'shieldBeetle' | 'boss';
+
+export interface EnemySpawnDef {
+  id: string;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  patrolMinX: number;
+  patrolMaxX: number;
+  maxHp: number;
+  facing?: 1 | -1;
+  guardGateId?: string;
+}
+
 export interface SanctuaryDef {
   x: number;
   y: number;
-  emberPadX: number;
-  lumiPadX: number;
+  beatrizPadX: number;
+  serenaPadX: number;
   padY: number;
   radius: number;
 }
 
 export interface LevelData {
   name: string;
-  spawnEmber: Vec2;
-  spawnLumi: Vec2;
+  spawnBeatriz: Vec2;
+  spawnSerena: Vec2;
   worldBounds: { minX: number; maxX: number; minY: number; maxY: number };
   zones: ZoneDef[];
   platforms: PlatformDef[];
@@ -178,11 +287,22 @@ export interface LevelData {
   waterPools: WaterPoolDef[];
   hints: DiegeticHintDef[];
   sanctuary: SanctuaryDef;
+  trees: ClimbableTreeDef[];
+  dropCrates: DropCrateDef[];
+  acousticBells: AcousticBellDef[];
+  retractableThorns: RetractableThornDef[];
+  destructibles: DestructibleDef[];
+  bombNests: BombNestDef[];
+  enemies: EnemySpawnDef[];
 }
+
+// ============================================================================
+// Cat & Input Runtime
+// ============================================================================
 
 export interface CatRuntime {
   id: CatId;
-  name: string;
+  name: 'Beatriz' | 'Serena';
   breedVariant: 'Red Tabby Scottish Fold' | 'Lilac Scottish Fold';
   x: number;
   y: number;
@@ -215,6 +335,7 @@ export interface CatRuntime {
   isBoostPad: boolean;
   /** Active Spirit Bash state */
   bashTargetId: string | null;
+  bashTargetKind: BashTargetKind;
   bashTargetX: number;
   bashTargetY: number;
   bashAngle: number;
@@ -225,6 +346,26 @@ export interface CatRuntime {
   invulnTimer: number;
   /** Aura color hex */
   auraColor: number;
+  /** Vitality & downed/revive state */
+  hp: number;
+  maxHp: number;
+  bleedoutTimer: number;
+  reviveProgress: number;
+  /** Last grounded safe position away from edges/hazards for deterministic downed placement */
+  lastSafePos: Vec2;
+  /** ID of climbable tree trunk currently latched onto */
+  climbingTreeId: string | null;
+  /** Action cooldowns & expressive action animation */
+  meowCooldown: number;
+  growlCooldown: number;
+  attackCooldown: number;
+  actionAnim: ActionAnim;
+  actionAnimTimer: number;
+  /** Autonomous idle social behavior & cutscene posing */
+  idleSocialState: IdleSocialState;
+  idleSocialRole: IdleSocialRole;
+  cutscenePose: CutscenePose;
+  idleTimer: number;
 }
 
 export interface InputState {
@@ -235,11 +376,19 @@ export interface InputState {
   jumpHeld: boolean;
   jumpPressed: boolean;
   jumpReleased: boolean;
+  /** Explicit Space press decoupled from Up (W/ArrowUp) for tree/rope jump-off */
+  spacePressed: boolean;
   swapPressed: boolean;
   interactPressed: boolean;
+  /** Continuous interact hold for licking/reviving a downed sister */
+  interactHeld: boolean;
   bashHeld: boolean;
   bashPressed: boolean;
   bashReleased: boolean;
+  meowPressed: boolean;
+  growlPressed: boolean;
+  attackPressed: boolean;
+  skipPressed: boolean;
   callPressed: boolean;
   resetPressed: boolean;
   pausePressed: boolean;
@@ -247,6 +396,10 @@ export interface InputState {
   pointerNdcY: number;
   pointerActive: boolean;
 }
+
+// ============================================================================
+// Puzzle, Acoustic & Enemy Runtime States
+// ============================================================================
 
 export interface RopeRuntime {
   def: RopePulleyDef;
@@ -267,6 +420,101 @@ export interface SeesawRuntime {
   angularVel: number;
 }
 
+export interface AcousticPulse {
+  x: number;
+  y: number;
+  time: number;
+  kind: 'meow' | 'growl';
+  catId: CatId;
+  radius: number;
+}
+
+export type CrateState = 'hanging' | 'falling' | 'grounded' | 'respawning';
+
+export interface CrateRuntime {
+  def: DropCrateDef;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  state: CrateState;
+  respawnTimer: number;
+  restingOnPlateId: string | null;
+}
+
+export interface BombRuntime {
+  id: string;
+  nestId: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  fuseTimer: number;
+  maxFuse: number;
+  active: boolean;
+  explodedTimer: number;
+  lastTouchedBy: CatId | null;
+  bashed: boolean;
+}
+
+export interface BellRuntime {
+  def: AcousticBellDef;
+  activeTimer: number;
+  ringAnim: number;
+}
+
+export type RetractableThornPhase = 'retracted' | 'telegraph' | 'extended' | 'paused';
+
+export interface RetractableThornRuntime {
+  def: RetractableThornDef;
+  cycleTime: number;
+  phase: RetractableThornPhase;
+  extension: number;
+  pausedTimer: number;
+}
+
+export type EnemyAIState =
+  | 'patrol'
+  | 'lured'
+  | 'alert'
+  | 'stunned'
+  | 'exposed'
+  | 'charging'
+  | 'defeated';
+
+export interface EnemyRuntime {
+  def: EnemySpawnDef;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  facing: 1 | -1;
+  hp: number;
+  maxHp: number;
+  state: EnemyAIState;
+  stateTimer: number;
+  lureTargetX: number | null;
+  exposedTimer: number;
+  stunTimer: number;
+  bossPhase: 1 | 2 | 3;
+  invulnTimer: number;
+  animTime: number;
+  defeatAnim: number;
+}
+
+export interface EnemyWorldState {
+  enemies: Map<string, EnemyRuntime>;
+  crates: Map<string, CrateRuntime>;
+  bombs: BombRuntime[];
+  nestRespawnTimers: Map<string, number>;
+  bells: Map<string, BellRuntime>;
+  thorns: Map<string, RetractableThornRuntime>;
+  bossDefeated: boolean;
+}
+
 export interface PuzzleWorldState {
   ropes: Map<string, RopeRuntime>;
   platesPressed: Map<string, boolean>;
@@ -280,13 +528,136 @@ export interface PuzzleWorldState {
   victory: boolean;
   elapsedSeconds: number;
   deaths: number;
+  destroyedObstacles: Set<string>;
+  bossDefeated: boolean;
+  lastAcousticPulse: AcousticPulse | null;
+}
+
+// ============================================================================
+// Story, Cutscenes & Gemini TTS Narration
+// ============================================================================
+
+export type NarrationClipId =
+  | 'prologue_1'
+  | 'prologue_2'
+  | 'prologue_3'
+  | 'prologue_4'
+  | 'scene1'
+  | 'scene2'
+  | 'scene3'
+  | 'scene4'
+  | 'scene5'
+  | 'scene6'
+  | 'scene7'
+  | 'scene8_1'
+  | 'scene8_2'
+  | 'toast_fragment'
+  | 'toast_downed'
+  | 'toast_revive'
+  | 'victory';
+
+export interface NarrationClipMeta {
+  url: string;
+  durationSec: number;
+  text: string;
+}
+
+export interface NarrationManifest {
+  model: string;
+  voice: string;
+  clips: Partial<Record<NarrationClipId, NarrationClipMeta>>;
+}
+
+export type MirelaMode = 'none' | 'reflection' | 'embrace';
+
+export interface CutsceneCameraOverride {
+  x: number;
+  y: number;
+  z: number;
+  lookX: number;
+  lookY: number;
+  lerpSpeed?: number;
+}
+
+export interface CutsceneCardDef {
+  text: string;
+  clipId: NarrationClipId;
+  minDurationSec: number;
+  beatrizPose?: CutscenePose;
+  serenaPose?: CutscenePose;
+  camera?: CutsceneCameraOverride;
+  mirelaMode?: MirelaMode;
+  triggerPulseCat?: CatId | 'both';
+}
+
+export interface CutsceneDef {
+  id: string;
+  title: string;
+  triggerX?: number;
+  onStart?: boolean;
+  onSanctuaryComplete?: boolean;
+  requireLatchId?: string;
+  skipGuardSec: number;
+  musicCue: string;
+  beatrizMarkOffsetX?: number;
+  serenaMarkOffsetX?: number;
+  cards: CutsceneCardDef[];
+}
+
+export type StoryToastId = 'firstFragment' | 'firstDowned' | 'firstRevive';
+
+export interface StoryToastDef {
+  id: StoryToastId;
+  text: string;
+  clipId: NarrationClipId;
+  durationSec: number;
+}
+
+export interface StoryState {
+  activeCutsceneId: string | null;
+  activeCardIndex: number;
+  cardElapsed: number;
+  cutsceneElapsed: number;
+  seenCutscenes: Set<string>;
+  seenToasts: Set<string>;
+  activeToast: { text: string; timer: number; clipId: NarrationClipId } | null;
+  mirelaMode: MirelaMode;
+  mirelaAnchor: Vec2 | null;
+  cameraOverride: CutsceneCameraOverride | null;
+}
+
+// ============================================================================
+// HUD Snapshot
+// ============================================================================
+
+export interface HudCutsceneSnapshot {
+  active: boolean;
+  title: string;
+  text: string;
+  skippable: boolean;
+  cardIndex: number;
+  totalCards: number;
+}
+
+export interface HudBossSnapshot {
+  active: boolean;
+  name: string;
+  hp: number;
+  maxHp: number;
+  phase: 1 | 2 | 3;
 }
 
 export interface GameHudSnapshot {
   screen: 'title' | 'playing' | 'paused' | 'victory';
   activeCat: CatId;
-  emberStatus: string;
-  lumiStatus: string;
+  beatrizStatus: string;
+  serenaStatus: string;
+  beatrizHp: number;
+  serenaHp: number;
+  maxHp: number;
+  beatrizBleedout: number;
+  serenaBleedout: number;
+  downedPartnerDir: -1 | 0 | 1;
   zoneName: string;
   zoneSubtitle: string;
   fragmentsCollected: number;
@@ -299,4 +670,8 @@ export interface GameHudSnapshot {
   interactionPrompt: string | null;
   sanctuaryProgress: number;
   soundMuted: boolean;
+  narrationMuted: boolean;
+  cutscene: HudCutsceneSnapshot | null;
+  toastText: string | null;
+  bossHud: HudBossSnapshot | null;
 }
